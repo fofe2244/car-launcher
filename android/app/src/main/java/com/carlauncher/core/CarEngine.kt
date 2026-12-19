@@ -1,0 +1,350 @@
+package com.carlauncher.core
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.location.GnssStatus
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.location.OnNmeaMessageListener
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.*
+
+data class CarState(
+    val speed: Float = 0f,            // km/h, smoothed for display
+    val hasFix: Boolean = false,
+    val heading: Float = 0f,
+    val altitude: Float? = null,      // metres above sea level
+    val grade: Float = 0f,            // %
+    val gLong: Float = 0f,
+    val gLat: Float = 0f,
+    val sats: Int = 0,
+    val satsInView: Int = 0,
+    val lat: Double = 24.7136,
+    val lon: Double = 46.6753,
+    val tripKm: Double = 0.0,
+    val tripSec: Long = 0,
+    val tripMax: Float = 0f,
+    val odoKm: Double = 0.0,
+    val altHist: List<Float> = emptyList(),
+    val track: List<DoubleArray> = emptyList(),   // [lat, lon]
+    val roadLimit: Int? = null,
+    val camera: CameraAlert? = null,
+    val run0100: Float? = null,
+    val last0100: Float? = null,
+    val best0100: Float? = null,
+    val armed0100: Boolean = false,   // the user pressed "new run": waiting for a full stop + launch
+    val day: Astro.Day? = null,
+    val now: Long = System.currentTimeMillis(),
+    val simulated: Boolean = false,
+)
+
+/**
+ * Turns GPS (or the demo simulation) into everything the dashboards show.
+ * Heavy work (DB lookups) runs on Dispatchers.IO; the 10 Hz loop only does arithmetic.
+ */
+class CarEngine(private val ctx: Context, private val prefs: Prefs) {
+    private val _state = MutableStateFlow(CarState())
+    val state: StateFlow<CarState> = _state
+    private val roads = RoadDb(ctx)
+    private val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+    private var scope: CoroutineScope? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    // raw GPS
+    @Volatile private var gpsSpeed = 0f
+    private val fixSignal = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    @Volatile private var gpsBearing: Float? = null
+    @Volatile private var lastFixAt = 0L
+    @Volatile private var lat = 24.7136
+    @Volatile private var lon = 46.6753
+    @Volatile private var mslAlt: Float? = null
+    @Volatile private var ellAlt: Float? = null
+    @Volatile private var sats = 0
+    @Volatile private var inView = 0
+    private var prevFix: Location? = null
+
+    // integrators
+    private var tripKm = 0.0; private var tripSec = 0.0; private var tripMax = 0f; private var odo = 0.0
+    private var last0100: Float? = null; private var run: Float? = null; private var best0100: Float? = null
+    @Volatile private var armed = false
+    private var gLong = 0f; private var gLat = 0f; private var grade = 0f
+    private var shownSpeed = 0f; private var shownHeading = 0f
+    private val altHist = ArrayList<Float>(); private val track = ArrayList<DoubleArray>()
+    private var gradeRefAlt: Float? = null; private var gradeRefKm = 0.0
+    private var roadLimit: Int? = null; private var camera: CameraAlert? = null
+    private var day: Astro.Day? = null; private var dayKey = -1
+    private var ticks = 0L
+    private val sim = Simulator()
+
+    init {
+        prefs.loadTrip().let { tripKm = it.first; tripSec = it.second.toDouble(); tripMax = it.third }
+        odo = prefs.loadOdo(); loadAccRange()
+        prefs.lastPos()?.let { lat = it.first; lon = it.second }
+    }
+
+    /** New 0–100 run: cancels any run in progress; timing starts when the car pulls away from a stop. */
+    fun arm0100() { armed = true; run = null }
+    fun reset0100() { armed = false; run = null; last0100 = null; best0100 = null; prefs.saveAcc(accF, accT, null, null) }
+    private var accF = 0; private var accT = 100
+    private fun loadAccRange() { accF = prefs.accFrom; accT = prefs.accTo; last0100 = prefs.loadAccLast(accF, accT); best0100 = prefs.loadAccBest(accF, accT); run = null }
+
+    /** The user types the car's real odometer reading; from then on GPS distance keeps adding to it. */
+    fun setOdo(km: Double) { odo = km.coerceAtLeast(0.0); save() }
+
+    fun resetTrip() { tripKm = 0.0; tripSec = 0.0; tripMax = 0f; save() }
+
+    private fun save() = prefs.saveTrip(tripKm, tripSec.toLong(), tripMax, odo)
+
+    fun start() {
+        if (scope != null) return
+        val s = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        scope = s
+        startGps()
+        // 10 Hz heartbeat, but a new GPS fix wakes the loop at once so the speed shows the same instant it arrives.
+        s.launch {
+            var last = android.os.SystemClock.elapsedRealtime()
+            while (isActive) {
+                kotlinx.coroutines.withTimeoutOrNull(100) { fixSignal.receive() }
+                val now = android.os.SystemClock.elapsedRealtime()
+                tick(((now - last) / 1000f).coerceIn(0.001f, 0.5f)); last = now
+            }
+        }
+        s.launch(Dispatchers.IO) {
+            while (isActive) {
+                if (!prefs.simulate && System.currentTimeMillis() - lastFixAt < 5000) {
+                    val h = if (shownSpeed > 8) shownHeading.toDouble() else null
+                    roadLimit = runCatching { roads.limitAt(lat, lon, h) }.getOrNull()
+                    camera = if (prefs.cameraAlerts && h != null) runCatching { roads.cameraAhead(lat, lon, h) }.getOrNull() else null
+                }
+                delay(1500)
+            }
+        }
+    }
+
+    fun stop() {
+        scope?.cancel(); scope = null
+        stopGps(); save(); prefs.savePos(lat, lon)
+    }
+
+    // ---------------------------------------------------------------- GPS
+    private val locListener = object : LocationListener {
+        override fun onLocationChanged(l: Location) {
+            val now = System.currentTimeMillis()
+            val p = prevFix
+            val v = if (l.hasSpeed()) l.speed * 3.6f else 0f
+            if (p != null) {
+                val dt = (l.time - p.time) / 1000f
+                if (dt in 0.2f..3f) {
+                    val dv = (v - gpsSpeed) / 3.6f / dt
+                    gLong = gLong * 0.6f + (dv / 9.81f) * 0.4f
+                    val pb = p.bearing; val nb = l.bearing
+                    if (l.hasBearing() && p.hasBearing() && v > 8) {
+                        var dTh = nb - pb; if (dTh > 180) dTh -= 360; if (dTh < -180) dTh += 360
+                        val lat = (v / 3.6f) * (dTh * PI.toFloat() / 180f) / dt / 9.81f
+                        gLat = gLat * 0.6f + lat * 0.4f
+                    } else gLat *= 0.6f
+                }
+            }
+            gpsSpeed = if (v < 2f) 0f else v
+            if (l.hasBearing() && v > 5) gpsBearing = l.bearing
+            if (l.hasAltitude()) ellAlt = l.altitude.toFloat()
+            lat = l.latitude; lon = l.longitude; lastFixAt = now; prevFix = l
+            fixSignal.trySend(Unit)
+        }
+        @Deprecated("old API") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
+        override fun onProviderEnabled(p: String) {}
+        override fun onProviderDisabled(p: String) {}
+    }
+
+    private val gnssCb by lazy {
+        if (Build.VERSION.SDK_INT >= 24) object : GnssStatus.Callback() {
+            override fun onSatelliteStatusChanged(st: GnssStatus) {
+                var u = 0
+                for (i in 0 until st.satelliteCount) if (st.usedInFix(i)) u++
+                sats = u; inView = st.satelliteCount
+            }
+        } else null
+    }
+
+    private val nmea by lazy {
+        if (Build.VERSION.SDK_INT >= 24) OnNmeaMessageListener { msg, _ ->
+            if (msg.length > 6 && msg.substring(3, 6) == "GGA") {
+                val f = msg.split(',')
+                if (f.size > 9) f[9].toFloatOrNull()?.let { mslAlt = it }
+                if (Build.VERSION.SDK_INT < 24 && f.size > 7) f[7].toIntOrNull()?.let { sats = it }
+            }
+        } else null
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startGps() {
+        main.post {
+            try {
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0L, 0f, locListener, Looper.getMainLooper())
+                if (Build.VERSION.SDK_INT >= 24) {
+                    gnssCb?.let { lm.registerGnssStatusCallback(it as GnssStatus.Callback, main) }
+                    nmea?.let { lm.addNmeaListener(it as OnNmeaMessageListener, main) }
+                }
+            } catch (_: SecurityException) { } catch (_: Throwable) { }
+        }
+    }
+
+    private fun stopGps() {
+        main.post {
+            try {
+                lm.removeUpdates(locListener)
+                if (Build.VERSION.SDK_INT >= 24) {
+                    gnssCb?.let { lm.unregisterGnssStatusCallback(it as GnssStatus.Callback) }
+                    nmea?.let { lm.removeNmeaListener(it as OnNmeaMessageListener) }
+                }
+            } catch (_: Throwable) { }
+        }
+    }
+
+    fun onPermissionGranted() { if (scope != null) startGps() }
+
+    // ---------------------------------------------------------------- 10 Hz loop
+    private fun tick(dt: Float) {
+        val now = System.currentTimeMillis()
+        val simOn = prefs.simulate
+        val fix: Boolean
+        var target: Float
+        if (simOn) {
+            sim.step(dt)
+            target = sim.v; fix = true
+            gLong = sim.gl; gLat = sim.gt
+            shownHeading = sim.hdg
+            roadLimit = sim.limit
+            camera = sim.camera()
+            sats = 12; inView = 18
+            mslAlt = sim.alt
+        } else {
+            fix = now - lastFixAt < 3000
+            target = if (fix) gpsSpeed else 0f
+            gpsBearing?.let { b ->
+                var d = b - shownHeading; if (d > 180) d -= 360; if (d < -180) d += 360
+                if (abs(d) > 0.05f) shownHeading = (shownHeading + d * 0.2f + 360) % 360
+            }
+            if (!fix) { gLong *= 0.9f; gLat *= 0.9f }
+        }
+        val prev = shownSpeed
+        shownSpeed = target   // instant: no smoothing lag on the speed
+        if (shownSpeed < 0.3f) shownSpeed = 0f
+        val v = shownSpeed
+
+        // trip
+        if (v > 2) {
+            val km = v / 3600.0 * dt
+            tripKm += km; odo += km; tripSec += dt
+            tripMax = max(tripMax, v)
+        }
+        // acceleration timer over the user's range (accF → accT km/h); crossing times are interpolated inside the tick
+        if (prefs.accFrom != accF || prefs.accTo != accT) loadAccRange()
+        val startAt = if (accF == 0) 0.5f else accF.toFloat()
+        if (run == null && prev < startAt && v >= startAt && v > prev) {
+            run = dt * (v - startAt) / (v - prev)            // time already spent past the start speed
+        } else run?.let { r ->
+            val nr = r + dt
+            run = when {
+                v >= accT -> {
+                    val fin = nr - dt * (v - accT) / (v - prev).coerceAtLeast(0.01f)
+                    last0100 = fin; armed = false
+                    if (best0100 == null || fin < best0100!!) best0100 = fin
+                    prefs.saveAcc(accF, accT, last0100, best0100); null
+                }
+                v < startAt - (if (accF == 0) 0f else 3f) -> null   // stopped or dropped back below the start speed
+                else -> nr
+            }
+        }
+
+        val alt = mslAlt ?: ellAlt
+        // grade: Δalt / Δdistance over ≥ 40 m
+        if (alt != null) {
+            val ref = gradeRefAlt
+            if (ref == null) { gradeRefAlt = alt; gradeRefKm = tripKm }
+            else {
+                val dkm = tripKm - gradeRefKm
+                if (dkm >= 0.04) {
+                    val g = ((alt - ref) / (dkm * 1000)).toFloat() * 100
+                    grade = grade * 0.7f + g.coerceIn(-25f, 25f) * 0.3f
+                    gradeRefAlt = alt; gradeRefKm = tripKm
+                }
+            }
+        }
+        ticks++
+        if (ticks % 50 == 0L && alt != null) { altHist += alt; if (altHist.size > 50) altHist.removeAt(0) }
+        val curLat = if (simOn) sim.lat else lat
+        val curLon = if (simOn) sim.lon else lon
+        if (ticks % 10 == 0L && (fix || simOn)) {
+            val last = track.lastOrNull()
+            if (last == null || Astro.distanceM(last[0], last[1], curLat, curLon) > 15) {
+                track += doubleArrayOf(curLat, curLon); if (track.size > 400) track.removeAt(0)
+            }
+        }
+        if (ticks % 600 == 0L) save()
+
+        val cal = java.util.Calendar.getInstance()
+        val key = cal.get(java.util.Calendar.DAY_OF_YEAR) * 1000 + (curLat * 10).toInt()
+        if (key != dayKey) { day = Astro.day(curLat, curLon, cal); dayKey = key }
+
+        // Snap tiny values to zero so a parked car produces identical states:
+        // MutableStateFlow drops equal values, so nothing recomposes or redraws until something really changes.
+        if (abs(gLong) < 0.01f) gLong = 0f
+        if (abs(gLat) < 0.01f) gLat = 0f
+        if (abs(grade) < 0.05f) grade = 0f
+        _state.value = CarState(
+            speed = v, hasFix = fix, heading = shownHeading, altitude = alt, grade = grade,
+            gLong = gLong, gLat = gLat, sats = sats, satsInView = inView, lat = curLat, lon = curLon,
+            tripKm = tripKm, tripSec = tripSec.toLong(), tripMax = tripMax, odoKm = odo,
+            altHist = if (ticks % 50 == 0L || _state.value.altHist.isEmpty()) altHist.toList() else _state.value.altHist,
+            track = if (ticks % 10 == 0L || _state.value.track.isEmpty()) track.toList() else _state.value.track,
+            roadLimit = roadLimit, camera = camera, run0100 = run, last0100 = last0100, best0100 = best0100, armed0100 = armed,
+            day = day, now = now - now % 60_000, simulated = simOn,   // minute resolution is enough for the clock
+        )
+    }
+}
+
+/** The same demo drive as the design prototypes: city then highway, with a camera every 1.6 km. */
+class Simulator {
+    private val plan = listOf(
+        floatArrayOf(3f, 0f, 0f, 60f), floatArrayOf(7f, 50f, 0f, 60f), floatArrayOf(5f, 50f, 0f, 60f), floatArrayOf(3f, 25f, 22f, 60f),
+        floatArrayOf(6f, 60f, 0f, 70f), floatArrayOf(5f, 0f, 0f, 70f), floatArrayOf(3f, 0f, 0f, 70f), floatArrayOf(7f, 45f, 0f, 50f),
+        floatArrayOf(3f, 20f, -24f, 50f), floatArrayOf(6f, 55f, 0f, 70f), floatArrayOf(5f, 0f, 0f, 70f),
+        floatArrayOf(3f, 0f, 0f, 80f), floatArrayOf(12f, 100f, 0f, 120f), floatArrayOf(8f, 118f, 0f, 120f), floatArrayOf(7f, 136f, 0f, 120f),
+        floatArrayOf(6f, 112f, 3f, 120f), floatArrayOf(8f, 120f, 0f, 120f), floatArrayOf(5f, 80f, -5f, 80f), floatArrayOf(6f, 0f, 0f, 80f),
+    )
+    private val total = plan.sumOf { it[0].toDouble() }.toFloat()
+    private var st = 0f
+    var v = 0f; var gl = 0f; var gt = 0f; var hdg = 312f; var dist = 0.0; var limit = 60
+    var lat = 24.7136; var lon = 46.6753
+    val alt get() = (612 + 18 * sin(dist * 1.3) + 6 * sin(dist * 4.1)).toFloat()
+
+    fun step(dt: Float) {
+        st = (st + dt) % total
+        var a = 0f; var seg = plan[0]
+        for (p in plan) { if (st < a + p[0]) { seg = p; break }; a += p[0] }
+        val tgt = seg[1] + if (seg[1] > 0) sin(st * 0.9f) * 1.5f else 0f
+        val nv = if (v < tgt) min(tgt, v + 10.8f * dt) else max(tgt, v - 14.4f * dt)
+        val acc = (nv - v) / 3.6f / dt
+        val turn = if (nv > 5) seg[2] else 0f
+        gl = gl * 0.8f + (acc / 9.81f) * 0.2f
+        gt = gt * 0.8f + ((nv / 3.6f) * (turn * PI.toFloat() / 180f) / 9.81f) * 0.2f
+        hdg = (hdg + turn * dt + 360) % 360
+        val dk = nv / 3600.0 * dt
+        dist += dk
+        lat += dk / 111.0 * cos(hdg * PI / 180); lon += dk / (111.0 * cos(lat * PI / 180)) * sin(hdg * PI / 180)
+        v = nv; limit = seg[3].toInt()
+    }
+
+    fun camera(): CameraAlert? {
+        val m = ((1.6 - dist % 1.6) * 1000).roundToInt()
+        return if (m < 700) CameraAlert(m, limit, false) else null
+    }
+}

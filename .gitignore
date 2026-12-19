@@ -1,0 +1,22 @@
+# Build output
+android/.gradle/
+android/**/build/
+android/local.properties
+*.iml
+.idea/
+# Built APKs and update payloads (published as GitHub Releases / Cloudflare, not in git)
+*.apk
+updates/
+cloudflare/public/car.apk
+cloudflare/public/version.json
+cloudflare/public/index.html
+cloudflare/.wrangler/
+node_modules/
+# Raw OSM dumps and the generated DB copy (the app's copy is android/app/src/main/assets/roads.sqlite)
+data/raw/
+data/*.sqlite
+# Private working notes and test captures
+CLAUDE.md
+design/launcher-v*/
+design/mockups-v2/
+__pycache__/

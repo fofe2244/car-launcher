@@ -1,0 +1,6 @@
+// Static update site for the launcher (version.json + car.apk). Deploy: bash tools/publish_update.sh
+{
+  "name": "car-launcher-updates",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public" }
+}
