@@ -22,7 +22,14 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -83,7 +90,27 @@ fun Modifier.tap(onLong: (() -> Unit)? = null, onClick: () -> Unit): Modifier {
 @Composable
 fun T(text: String, size: TextUnit, color: Color = LocalPal.current.txt, font: FontFamily = Fonts.text,
       weight: FontWeight = FontWeight.Normal, modifier: Modifier = Modifier, lh: TextUnit = TextUnit.Unspecified) {
-    Text(text, modifier, style = TextStyle(color = color, fontSize = size, fontFamily = font, fontWeight = weight, lineHeight = lh), maxLines = 1, softWrap = false)
+    val ar = hasArabic(text)
+    val shown = remember(text, font) { if (ar) arabicText(text, font) else AnnotatedString(text) }
+    // Tajawal's own line box is too tight for Arabic marks and descenders: give every line room so rows never touch.
+    val line = if (lh != TextUnit.Unspecified) lh else if (font == Fonts.text) size * 1.4f else TextUnit.Unspecified
+    Text(shown, modifier, style = TextStyle(color = color, fontSize = size, fontFamily = font, fontWeight = weight, lineHeight = line, lineHeightStyle = CENTER_LINE,
+        textDirection = if (ar) TextDirection.Rtl else TextDirection.Ltr), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+}
+
+private val CENTER_LINE = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+private val NUMBER = Regex("[+\\-]?\\d[\\d.,:]*(?:–\\d+)?[°%]?")
+private val ARABIC = Regex("[\\u0600-\\u06FF][\\u0600-\\u06FF/ ]*")
+fun hasArabic(s: String) = s.any { it in '\u0600'..'\u06FF' }
+
+/**
+ * Arabic copy with numbers in it. Each number is isolated so its sign, ° or % stays on the correct side ("68°", never "°68"),
+ * and Arabic words always use Tajawal: the number fonts have no Arabic and would fall back to the system's.
+ */
+fun arabicText(s: String, font: FontFamily): AnnotatedString = buildAnnotatedString {
+    val iso = NUMBER.replace(s) { "\u2066${it.value}\u2069" }
+    append(iso)
+    if (font != Fonts.text) ARABIC.findAll(iso).forEach { addStyle(SpanStyle(fontFamily = Fonts.text, fontStyle = FontStyle.Normal, fontWeight = FontWeight.Medium), it.range.first, it.range.last + 1) }
 }
 
 /** Numbers never mirror: wrap gauges and digits in LTR. */
@@ -146,22 +173,23 @@ fun LangToggle(ctl: Ctl) {
 }
 
 // ---------------------------------------------------------------- brightness
+/** Brightness slider + auto/manual chip, shown at the top of the settings sheet. */
 @Composable
-fun BrightCard(ctl: Ctl, num: FontFamily, modifier: Modifier = Modifier, compact: Boolean = false, tall: Boolean = false) {
+fun BrightCard(ctl: Ctl, modifier: Modifier = Modifier) {
     val p = LocalPal.current; val t = LocalStr.current
-    Column(modifier.padding(horizontal = 18.dp, vertical = if (compact) 4.dp else 12.dp), verticalArrangement = Arrangement.Center) {
+    Column(modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Ico.SUN, p.acc, 20.dp); Spacer(Modifier.width(8.dp))
-            T(t.brightness, if (compact) 13.sp else 15.sp, p.mut)
-            Spacer(Modifier.width(8.dp))
-            Ltr { T("${(ctl.level * 100).roundToInt()}%", if (compact) 16.sp else 20.sp, font = num, weight = FontWeight.SemiBold) }
-            if (!tall) { Spacer(Modifier.weight(1f)); AutoChip(ctl) }
+            Icon(Ico.SUN, p.acc, 22.dp); Spacer(Modifier.width(10.dp))
+            T(t.brightness, 16.sp)
+            Spacer(Modifier.width(10.dp))
+            Ltr { T("${(ctl.level * 100).roundToInt()}%", 20.sp, weight = FontWeight.SemiBold) }
+            Spacer(Modifier.weight(1f)); AutoChip(ctl)
         }
-        if (tall) { Spacer(Modifier.height(10.dp)); AutoChip(ctl); Spacer(Modifier.height(6.dp)) }
+        Spacer(Modifier.height(4.dp))
         Ltr {
             val colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = p.acc, inactiveTrackColor = p.line, activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent)
-            Slider(value = ctl.level, onValueChange = { ctl.setManual(it) }, valueRange = 0.05f..1f, modifier = Modifier.fillMaxWidth().height(if (compact) 30.dp else 40.dp),
-                colors = colors, thumb = { Box(Modifier.size(if (compact) 22.dp else 28.dp).clip(CircleShape).background(Color.White).border(3.dp, p.acc, CircleShape)) })
+            Slider(value = ctl.level, onValueChange = { ctl.setManual(it) }, valueRange = 0.05f..1f, modifier = Modifier.fillMaxWidth().height(48.dp),
+                colors = colors, thumb = { Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White).border(3.dp, p.acc, CircleShape)) })
         }
     }
 }
@@ -172,7 +200,7 @@ private fun AutoChip(ctl: Ctl) {
     val auto = ctl.autoActive
     val lab = if (auto) "${t.auto} · ${t.phases[ctl.autoPhase.ordinal]}" else if (ctl.prefs.autoBright) "${t.manual} → ${t.auto}" else t.manual
     T(lab, 13.sp, if (auto) p.onAcc else p.txt, weight = FontWeight.Bold,
-        modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(if (auto) p.acc else p.card2).tap { ctl.toggleAuto() }.padding(horizontal = 12.dp, vertical = 6.dp))
+        modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(if (auto) p.acc else p.line).tap { ctl.toggleAuto() }.padding(horizontal = 16.dp, vertical = 10.dp))
 }
 
 // ---------------------------------------------------------------- dock
@@ -197,10 +225,13 @@ fun Dock(ctl: Ctl, modifier: Modifier = Modifier, row: Boolean = false, r: Dp = 
 
 // ---------------------------------------------------------------- trip stats (replaces the old route-path card)
 @Composable
-fun TripStats(v: View, big: Boolean = false) {
+fun TripStats(v: View, big: Boolean = false, onReset: (() -> Unit)? = null) {
     val p = LocalPal.current; val t = LocalStr.current
     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceEvenly) {
-        T(t.trip, 14.sp, p.mut)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            T(t.trip, 14.sp, p.mut); Spacer(Modifier.weight(1f))
+            if (onReset != null) T(t.reset, 13.sp, modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(p.card2).tap(onClick = onReset).padding(horizontal = 14.dp, vertical = 6.dp))
+        }
         listOf(listOf(t.distance to "${v.dist} ${t.km}", t.duration to v.dur), listOf(t.avg to "${v.avg} ${t.kmh}", t.top to "${v.vmax} ${t.kmh}")).forEach { row ->
             Row(Modifier.fillMaxWidth()) {
                 row.forEach { (lab, value) ->
@@ -226,7 +257,7 @@ fun CameraBanner(v: View, modifier: Modifier = Modifier) {
     val t = LocalStr.current
     val lim = cam.limit ?: v.limit
     val fast = v.s.speed > lim + 0.5f
-    Box(modifier.widthIn(min = 400.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF15171B)).border(2.dp, Color(0xFFF5C542), RoundedCornerShape(20.dp))) {
+    Box(modifier.widthIn(min = 400.dp).width(IntrinsicSize.Max).clip(RoundedCornerShape(20.dp)).background(Color(0xFF15171B)).border(2.dp, Color(0xFFF5C542), RoundedCornerShape(20.dp))) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             LimitSign(lim, fast, 56.dp)
             Spacer(Modifier.width(12.dp))

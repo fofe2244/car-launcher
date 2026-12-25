@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
             // Auto day/night: light background from sunrise to maghrib, the chosen (dark) background otherwise.
             val isDay = raw.day?.let { d -> val c = java.util.Calendar.getInstance().apply { timeInMillis = raw.now }; val m = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE); m >= d.sunrise && m < d.maghrib }
                 ?: (com.carlauncher.core.Clock.cal().get(java.util.Calendar.HOUR_OF_DAY) in 6..17)
-            val bgNow = if (!prefs.autoTheme) prefs.background else if (isDay) 4 else {
+            val bgNow = if (!prefs.autoTheme || prefs.layout == com.carlauncher.ui.VICE) prefs.background else if (isDay) 4 else {
                 val chosen = if (prefs.background >= 0) prefs.background else LAYOUTS[prefs.layout.coerceIn(0, LAYOUTS.lastIndex)].bg
                 if (chosen == 4) 0 else chosen
             }
@@ -169,7 +169,8 @@ class MainActivity : ComponentActivity() {
             val pkg = ri.activityInfo.packageName
             val icon = iconCache.getOrPut(pkg) {
                 runCatching {
-                    val dr = ri.loadIcon(pm); val sz = 96
+                    // rendered at the exact pixel size it is shown at (60 of 1280 units), so it is never rescaled
+                    val dr = ri.loadIcon(pm); val sz = Math.round(maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels) * 60 / 1280f).coerceAtLeast(48)
                     val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
                     dr.setBounds(0, 0, sz, sz); dr.draw(Canvas(bmp)); bmp.asImageBitmap()
                 }.getOrNull()

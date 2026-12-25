@@ -69,7 +69,7 @@ internal fun PulseL(v: View, ctl: Ctl) {
 @Composable
 internal fun MinimalL(v: View, ctl: Ctl) {
     val p = LocalPal.current; val t = LocalStr.current; val n = Fonts.calm
-    Frame(v, ctl, Fonts.text, dockH = 72.dp, brightW = 380.dp, dockRow = true) {
+    Frame(v, ctl, Fonts.text, dockH = 72.dp, dockRow = true) {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Ltr { T("${v.speed}", 230.sp, if (v.over) RED else p.txt, n, FontWeight.Light, lh = 230.sp) }

@@ -15,9 +15,10 @@ import com.carlauncher.ui.Str
  * Plain View + Canvas (no Compose in a service window): cheap to draw, redrawn only when values change.
  */
 class OverlayView(ctx: Context) : View(ctx) {
-    private val d = resources.displayMetrics.density
+    // Sized as a share of the screen (1280 units across), like the launcher itself: head units report arbitrary densities.
+    private val d = resources.displayMetrics.let { maxOf(it.widthPixels, it.heightPixels) } / 1280f
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.tajawal_bold) ?: Typeface.DEFAULT_BOLD }
     private val r = RectF()
 
     private var t: Str? = null

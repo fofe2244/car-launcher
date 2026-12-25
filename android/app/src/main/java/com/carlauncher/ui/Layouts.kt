@@ -38,22 +38,18 @@ fun Dashboard(layout: Int, v: View, ctl: Ctl) {
     when (layout) {
         1 -> CockpitL(v, ctl); 2 -> CalmL(v, ctl); 3 -> SplitL(v, ctl); 4 -> ClassicL(v, ctl)
         5 -> WidgetsL(v, ctl); 6 -> RallyL(v, ctl); 7 -> PulseL(v, ctl); 8 -> MinimalL(v, ctl)
-        9 -> NeonL(v, ctl); 10 -> GridL(v, ctl); 11 -> AeroL(v, ctl); 12 -> DataL(v, ctl); else -> OrbitL(v, ctl)
+        9 -> NeonL(v, ctl); 10 -> GridL(v, ctl); 11 -> AeroL(v, ctl); 12 -> DataL(v, ctl); VICE -> ViceL(v, ctl); else -> OrbitL(v, ctl)
     }
 }
 
-/** Shared frame: top bar, the layout's body, bottom row (brightness + dock). */
+/** Shared frame: top bar, the layout's body, bottom dock (brightness lives in Settings). */
 @Composable
-internal fun Frame(v: View, ctl: Ctl, num: FontFamily, dockH: Dp = 96.dp, brightW: Dp = 420.dp, dockRow: Boolean = false,
+internal fun Frame(v: View, ctl: Ctl, num: FontFamily, dockH: Dp = 96.dp, dockRow: Boolean = false,
                   top: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
-    val p = LocalPal.current
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (top != null) top() else TopBar(v, ctl, num)
         Column(Modifier.weight(1f).fillMaxWidth(), content = body)
-        Row(Modifier.fillMaxWidth().height(dockH), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BrightCard(ctl, num, Modifier.width(brightW).fillMaxHeight().card(p, 20.dp), compact = dockH < 80.dp)
-            Dock(ctl, Modifier.weight(1f).fillMaxHeight(), row = dockRow, r = if (dockRow) 16.dp else 20.dp)
-        }
+        Dock(ctl, Modifier.fillMaxWidth().height(dockH), row = dockRow, r = if (dockRow) 16.dp else 20.dp)
     }
 }
 
@@ -268,7 +264,7 @@ fun MediaButtons(ctl: Ctl, s: Dp) {
 @Composable
 private fun SplitL(v: View, ctl: Ctl) {
     val p = LocalPal.current; val t = LocalStr.current; val n = Fonts.split; val tm = rememberTextMeasurer(cacheSize = 96)
-    Frame(v, ctl, n, dockH = 72.dp, brightW = 380.dp, dockRow = true) {
+    Frame(v, ctl, n, dockH = 72.dp, dockRow = true) {
         Ltr {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(Modifier.width(300.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -276,7 +272,7 @@ private fun SplitL(v: View, ctl: Ctl) {
                         Canvas(Modifier.size(250.dp)) { speedArc(tm, v, p, n, 18f, labels = false) }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) { T("${v.speed}", 84.sp, if (v.over) RED else p.txt, n, FontWeight.SemiBold, lh = 84.sp); T("${t.kmh} · ${t.limit} ${v.limit}", 13.sp, p.mut) }
                     }
-                    Row(Modifier.height(110.dp).fillMaxWidth().card(p).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.heightIn(min = 110.dp).fillMaxWidth().card(p).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Canvas(Modifier.size(80.dp)) { miniCompass(v, p.line, p.acc, p.txt) }
                         Spacer(Modifier.width(12.dp))
                         Column { T("${v.hdg}° ${v.hdgName}", 22.sp, font = n, weight = FontWeight.SemiBold); T("${t.qibla} ${v.qRel}", 13.sp, GOLD); T("${v.alt} ${t.m} · ${v.gradeTxt}", 13.sp, p.mut) }
@@ -345,7 +341,7 @@ internal fun DrawScope.rose(tm: TextMeasurer, v: View, p: Pal, font: FontFamily)
 @Composable
 private fun ClassicL(v: View, ctl: Ctl) {
     val p = LocalPal.current; val t = LocalStr.current; val n = Fonts.classic; val tm = rememberTextMeasurer(cacheSize = 96)
-    Frame(v, ctl, n, brightW = 430.dp) {
+    Frame(v, ctl, n) {
         Ltr {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(430.dp), contentAlignment = Alignment.Center) {
@@ -400,12 +396,12 @@ private fun WidgetsL(v: View, ctl: Ctl) {
                 Ltr { Canvas(Modifier.size(230.dp)) { speedArc(tm, v, p, n, 22f, labels = false) } }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) { T("${v.speed}", 70.sp, if (v.over) RED else p.txt, n, FontWeight.Medium, lh = 70.sp); T("${t.kmh} · ${t.limit} ${v.limit}", 14.sp, p.mut) }
             }
-            Box(tile.weight(2f)) { TripStats(v, big = true) }
-            Column(tile.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(tile.weight(2f)) { TripStats(v, big = true, onReset = ctl.resetTrip) }
+            Column(tile.weight(1f).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 T(t.prayersT, 14.sp, p.mut)
                 v.prayerTimes.forEachIndexed { i, m ->
                     val on = i == v.nextIdx
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (on) p.acc else Color.Transparent).padding(horizontal = 10.dp, vertical = 5.dp)) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (on) p.acc else Color.Transparent).padding(horizontal = 10.dp, vertical = 2.dp)) {
                         T(t.prayers[i], 15.sp, if (on) p.onAcc else p.txt, weight = if (on) FontWeight.Bold else FontWeight.Normal); Spacer(Modifier.weight(1f)); T(v.hm(m), 15.sp, if (on) p.onAcc else p.txt)
                     }
                 }
@@ -416,10 +412,10 @@ private fun WidgetsL(v: View, ctl: Ctl) {
                 Column(Modifier.weight(1f)) { Label(t.heading); T("${v.hdg}°", 44.sp, weight = FontWeight.Medium); T(v.hdgName, 13.sp, p.mut); T("${t.qibla} ${v.qRel}", 13.sp, Color(0xFFC9A44C)) }
                 Canvas(Modifier.size(100.dp)) { miniCompass(v, p.line, p.acc, p.txt) }
             }
-            Column(tile.weight(1f).padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Label(t.trip); Spacer(Modifier.weight(1f)); T(t.reset, 13.sp, modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(p.card2).tap { ctl.resetTrip() }.padding(horizontal = 12.dp, vertical = 6.dp)) }
-                Row(verticalAlignment = Alignment.Bottom) { T(v.dist, 44.sp, weight = FontWeight.Medium); Spacer(Modifier.width(4.dp)); T(t.km, 16.sp, p.mut) }
-                T("${v.dur} · ${t.avg} ${v.avg} · ${t.top} ${v.vmax}", 13.sp, p.mut)
+            Row(tile.weight(2f).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                listOf(Triple(t.altitude, v.alt, "${t.m} · ${v.gradeTxt}"), Triple(t.gforce, v.f2(v.gTot), "G"), Triple(t.odometer, v.odo, t.km)).forEach { (l, x, u) ->
+                    Column(Modifier.weight(1f)) { Label(l); T(x, 38.sp, weight = FontWeight.Medium); T(u, 14.sp, p.mut) }
+                }
             }
             Column(tile.weight(1f).padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -428,7 +424,6 @@ private fun WidgetsL(v: View, ctl: Ctl) {
                 }
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { MediaButtons(ctl, 44.dp) }
             }
-            Box(tile.weight(1f)) { BrightCard(ctl, n, Modifier.fillMaxSize(), tall = true) }
         }
         Dock(ctl, Modifier.fillMaxWidth().height(62.dp), row = true, r = 18.dp)
     }

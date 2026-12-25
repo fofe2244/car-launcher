@@ -103,7 +103,7 @@ class View(val s: CarState, val p: Prefs, val t: Str) {
     val gTot = kotlin.math.sqrt(s.gLong * s.gLong + s.gLat * s.gLat)
     fun f2(x: Float) = String.format(java.util.Locale.US, "%.2f", x)
     fun f1(x: Double) = String.format(java.util.Locale.US, "%.1f", x)
-    val dist = f1(s.tripKm)
+    val dist = if (s.tripKm < 100) String.format(java.util.Locale.US, "%.2f", s.tripKm) else f1(s.tripKm)   // moves every 10 m
     val dur = "${s.tripSec / 3600}:${(s.tripSec / 60 % 60).toString().padStart(2, '0')}"
     val avg = if (s.tripSec > 30) (s.tripKm / (s.tripSec / 3600.0)).roundToInt().toString() else "--"
     val vmax = s.tripMax.roundToInt().toString()

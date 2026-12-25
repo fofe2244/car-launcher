@@ -123,6 +123,8 @@ private fun SettingsBody(ctl: Ctl, v: View) {
     val p = LocalPal.current; val t = LocalStr.current; val pr = ctl.prefs
     val l = LAYOUTS[pr.layout]
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { BrightCard(ctl, Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.card2)) }
+        item { Row2(t.autoB) { Sw(pr.autoBright) { pr.setAutoBrightOn(it); ctl.overridePhaseStart = -1 } } }
         item { Row2(t.layout) { Drop("${pr.layout + 1} · ${if (t.ar) l.ar else l.en}", LAYOUTS.mapIndexed { i, x -> "${i + 1} · ${if (t.ar) x.ar else x.en}" }) { pr.setLayoutIdx(it) } } }
         item {
             Row2(t.accent) {
@@ -149,7 +151,6 @@ private fun SettingsBody(ctl: Ctl, v: View) {
                 Drop(t.fontSizes[cur], t.fontSizes) { pr.setFontScaleV(steps[it]) }
             }
         }
-        item { Row2(t.autoB) { Sw(pr.autoBright) { pr.setAutoBrightOn(it); ctl.overridePhaseStart = -1 } } }
         item {
             // Car odometer: the user types the real reading once; GPS distance keeps adding to it.
             var editing by remember { mutableStateOf(false) }

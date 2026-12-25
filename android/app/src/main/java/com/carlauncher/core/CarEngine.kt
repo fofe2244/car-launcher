@@ -68,7 +68,7 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
     @Volatile private var ellAlt: Float? = null
     @Volatile private var sats = 0
     @Volatile private var inView = 0
-    private var prevFix: Location? = null
+    private var prevFix: Location? = null; private var prevAt = 0L
 
     // integrators
     // distance measured by the GPS listener, waiting for the next tick to add it (guarded by lock)
@@ -129,8 +129,10 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
             }
         }
         s.launch(Dispatchers.IO) {
+            var seen = 0L
             while (isActive) {
-                if (!prefs.simulate && android.os.SystemClock.elapsedRealtime() - lastFixAt < 5000) {
+                if (!prefs.simulate && lastFixAt != seen && android.os.SystemClock.elapsedRealtime() - lastFixAt < 5000) {
+                    seen = lastFixAt   // one lookup per new position
                     val h = if (shownSpeed > 8) shownHeading.toDouble() else null
                     roadLimit = runCatching { roads.limitAt(lat, lon, h) }.getOrNull()
                     camera = if (prefs.cameraAlerts && h != null) runCatching { roads.cameraAhead(lat, lon, h) }.getOrNull() else null
@@ -138,7 +140,7 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
                 // Fixes stopped although we had some (a system clock jump can make Android stop delivering them): ask again.
                 val el = android.os.SystemClock.elapsedRealtime()
                 if (!prefs.simulate && lastFixAt > 0 && el - lastFixAt > 20_000 && el - lastAskAt > 60_000) { lastAskAt = el; stopGps(); startGps() }
-                delay(1500)
+                delay(500)
             }
         }
     }
@@ -157,16 +159,19 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
             val p = prevFix
             val v = if (l.hasSpeed()) l.speed * 3.6f else 0f
             if (p != null) {
-                val dt = (l.elapsedRealtimeNanos - p.elapsedRealtimeNanos) / 1e9f
-                if (dt in 0.2f..3f) {
+                // time between the measurements themselves (GPS time); arrival times jitter and would distort G
+                val dt = (l.time - p.time).let { if (it in 50..3000) it else at - prevAt } / 1000f
+                if (dt in 0.05f..3f) {
+                    // A 1 Hz receiver shows each G reading as is; only fast receivers (noisier per fix) get ~0.3 s of averaging.
+                    val k = (dt / 0.3f).coerceIn(0.2f, 1f)
                     val dv = (v - gpsSpeed) / 3.6f / dt
-                    gLong = gLong * 0.6f + (dv / 9.81f) * 0.4f
+                    gLong += (dv / 9.81f - gLong) * k
                     val pb = p.bearing; val nb = l.bearing
                     if (l.hasBearing() && p.hasBearing() && v > 8) {
                         var dTh = nb - pb; if (dTh > 180) dTh -= 360; if (dTh < -180) dTh += 360
                         val lat = (v / 3.6f) * (dTh * PI.toFloat() / 180f) / dt / 9.81f
-                        gLat = gLat * 0.6f + lat * 0.4f
-                    } else gLat *= 0.6f
+                        gLat += (lat - gLat) * k
+                    } else gLat *= 1 - k
                 }
             }
             gpsSpeed = if (v < 2f) 0f else v
@@ -174,7 +179,7 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
             synchronized(lock) { for (st in steps) { pendOdoKm += st.km; if (st.trip) { pendTripKm += st.km; pendSec += st.sec } } }
             if (l.hasBearing() && v > 5) gpsBearing = l.bearing
             if (l.hasAltitude()) ellAlt = l.altitude.toFloat()
-            lat = l.latitude; lon = l.longitude; lastFixAt = now; prevFix = l; realFix = true
+            lat = l.latitude; lon = l.longitude; lastFixAt = now; prevFix = l; prevAt = at; realFix = true
             fixSignal.trySend(Unit)
         }
         @Deprecated("old API") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
@@ -247,10 +252,7 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
         } else {
             fix = lastFixAt > 0 && android.os.SystemClock.elapsedRealtime() - lastFixAt < 3000
             target = if (fix) gpsSpeed else 0f
-            gpsBearing?.let { b ->
-                var d = b - shownHeading; if (d > 180) d -= 360; if (d < -180) d += 360
-                if (abs(d) > 0.05f) shownHeading = (shownHeading + d * 0.2f + 360) % 360
-            }
+            gpsBearing?.let { shownHeading = (it + 360) % 360 }   // instant, like the speed; the UI only glides the needle
             if (!fix) { gLong *= 0.9f; gLat *= 0.9f }
         }
         val prev = shownSpeed

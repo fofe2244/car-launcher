@@ -31,9 +31,11 @@ val BGS = listOf(
     Bg(listOf(0xFFE9EDF2, 0xFFFFFFFF, 0xFFF1F4F8, 0xFFD5DBE3, 0xFF5A6473, 0xFF10141A), "نهاري", "Day"),
     Bg(listOf(0xFF07100D, 0xFF0D1A15, 0xFF14251E, 0xFF1D3329, 0xFF86A397, 0xFFE6F2EC), "أخضر داكن", "Forest"),
     Bg(listOf(0xFF12080B, 0xFF1C0F13, 0xFF27161B, 0xFF352027, 0xFFAA8F97, 0xFFF4E9EC), "عنابي", "Burgundy"),
+    Bg(listOf(0xFF150828, 0xFF1F0E38, 0xFF2D184C, 0xFF432866, 0xFFBBA3D0, 0xFFF9EFFC), "ليل فايس", "Vice night"),
 )
 
-/** The 8 dashboards, with their default accent/background (index into ACCENTS/BGS). */
+const val VICE = 13   // paints its own day / sunset / night scene, so auto day/night must not switch its sheets to white
+/** The dashboards, with their default accent/background (index into ACCENTS/BGS). */
 data class LayoutDef(val ar: String, val en: String, val accent: Int, val bg: Int)
 val LAYOUTS = listOf(
     LayoutDef("مدار (رياضي)", "Orbit (sport)", 0, 0),
@@ -49,6 +51,7 @@ val LAYOUTS = listOf(
     LayoutDef("شبكة", "Grid", 6, 1),
     LayoutDef("أفق", "Horizon", 9, 2),
     LayoutDef("بيانات", "Data", 2, 5),
+    LayoutDef("فايس (ساحل ونيون)", "Vice (neon coast)", 8, 7),
 )
 
 fun palette(layout: Int, accent: Int, bg: Int): Pal {
@@ -81,7 +84,7 @@ class Str(val ar: Boolean) {
     val long = s("طولي", "long"); val lat = s("جانبي", "lat"); val trip = s("الرحلة", "Trip"); val reset = s("تصفير", "Reset")
     val distance = s("المسافة", "Distance"); val duration = s("المدة", "Time"); val avg = s("المتوسط", "Avg"); val top = s("الأعلى", "Max")
     val brightness = s("إضاءة الشاشة", "Brightness"); val auto = s("تلقائي", "Auto"); val manual = s("يدوي", "Manual")
-    val maps = s("الخرائط", "Maps"); val carplay = "CarPlay"; val phone = s("الهاتف", "Phone"); val music = s("الموسيقى", "Music")
+    val maps = s("الخرائط", "Maps"); val carplay = "CarPlay"; val phone = s("الهاتف", "Phone"); val music = s("الموسيقى", "Music"); val radio = s("الراديو", "Radio")
     val apps = s("التطبيقات", "Apps"); val settings = s("الإعدادات", "Settings"); val inW = s("بعد", "in"); val minW = s("د", "min")
     val sats = s("قمر", "sats"); val limit = s("الحد", "Limit"); val odometer = s("العداد", "Odometer")
     val noFix = s("بانتظار GPS", "Waiting for GPS"); val left = s("يسارك", "left"); val right = s("يمينك", "right"); val ahead = s("أمامك", "ahead")

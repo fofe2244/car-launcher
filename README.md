@@ -8,7 +8,7 @@ speed cameras, prayer times and the Qibla — no car connection, no internet nee
 
 <p align="center">
   <img src="docs/screenshots/theme-00-orbit.png" width="49%">
-  <img src="docs/screenshots/english.png" width="49%">
+  <img src="docs/screenshots/theme-13-vice.png" width="49%">
 </p>
 
 > Created by **[fofe2244](https://github.com/fofe2244)**. If you fork or modify it, keep the credit — see [License](#license).
@@ -32,8 +32,9 @@ speed cameras, prayer times and the Qibla — no car connection, no internet nee
 ## Features
 
 ### Dashboard
-- **13 themes**: Orbit, Cockpit, Calm, Split, Classic (analog needles), Widgets, Rally, Pulse, Minimal, Neon, Grid, Horizon, Data.
-- **10 accent colours × 7 backgrounds**, mixed freely from Settings.
+- **14 themes**: Orbit, Cockpit, Calm, Split, Classic (analog needles), Widgets, Rally, Pulse, Minimal, Neon, Grid, Horizon, Data, Vice.
+- **Vice**: a neon beach city in open-world-game style, drawn entirely in code. The scene follows the time of day (day / sunset / night), over-speeding fills a five-star wanted level, and a radar shows heading, Qibla and speed cameras.
+- **10 accent colours × 8 backgrounds**, mixed freely from Settings.
 - **Auto day/night**: switches to the light "Day" background from sunrise to sunset (computed offline from your GPS position).
 - **Text size** option (90%–140%).
 - **Arabic / English** toggle in the top bar. Arabic is fully right-to-left; gauges never mirror.
@@ -43,7 +44,7 @@ speed cameras, prayer times and the Qibla — no car connection, no internet nee
 | Data | Source |
 |---|---|
 | Speed | `Location.getSpeed()` — instant, updated the moment each GPS fix arrives |
-| Heading + compass | GPS bearing (held when stopped) |
+| Heading + compass | GPS bearing, unsmoothed (held when stopped) |
 | Altitude above sea level | NMEA `GGA` / geoid correction |
 | Grade % | Δaltitude ÷ Δdistance, smoothed |
 | Longitudinal / lateral G | dv/dt and v·dθ/dt |
@@ -88,7 +89,7 @@ speed cameras, prayer times and the Qibla — no car connection, no internet nee
 ### Other
 - **In-app updates**: Settings → Updates → "Check for update" downloads and installs the new version.
 - **Back to stock launcher** button to switch home apps easily.
-- Auto screen brightness by time of day (Fajr / Day / Maghrib / Night phases).
+- Auto screen brightness by time of day (Fajr / Day / Maghrib / Night phases), with a manual slider at the top of Settings.
 - Driving simulator mode for trying everything while parked.
 
 ---
@@ -103,7 +104,9 @@ speed cameras, prayer times and the Qibla — no car connection, no internet nee
 | ![Rally](docs/screenshots/theme-06-rally.png) Rally | ![Pulse](docs/screenshots/theme-07-pulse.png) Pulse |
 | ![Minimal](docs/screenshots/theme-08-minimal.png) Minimal | ![Neon](docs/screenshots/theme-09-neon.png) Neon |
 | ![Grid](docs/screenshots/theme-10-grid.png) Grid | ![Horizon](docs/screenshots/theme-11-horizon.png) Horizon |
-| ![Data](docs/screenshots/theme-12-data.png) Data | ![Day mode](docs/screenshots/day-mode.png) Day mode |
+| ![Data](docs/screenshots/theme-12-data.png) Data | ![Vice](docs/screenshots/theme-13-vice.png) Vice — sunset |
+| ![Vice by day](docs/screenshots/vice-day.png) Vice — day | ![Vice, over the limit](docs/screenshots/vice-overspeed.png) Vice — night, over the limit |
+| ![English](docs/screenshots/english.png) English | ![Day mode](docs/screenshots/day-mode.png) Day mode |
 | ![Settings](docs/screenshots/settings.png) Settings | ![Acceleration](docs/screenshots/acceleration.png) Acceleration timer |
 | ![Maintenance](docs/screenshots/maintenance.png) Maintenance — oil | ![Checklist](docs/screenshots/maintenance-checklist.png) Maintenance — checklist |
 | ![Overlay](docs/screenshots/overlay.png) Overlay over another app | ![Overlay alarm](docs/screenshots/overlay-alarm.png) Overlay — over the limit near a camera |
@@ -141,7 +144,7 @@ NMEA      ─► │    │                                                     
              └──────────────┬───────────────────────────────────────────────────────────────┘
                             │ StateFlow
                             ▼
-              MainActivity (Jetpack Compose) ── 13 layouts, sheets, settings
+              MainActivity (Jetpack Compose) ── 14 layouts, sheets, settings
 ```
 
 - **`Core`** is a process-wide singleton (prefs, engine, alerts) shared by the activity and the foreground **`DriveService`**, so GPS, alerts, the odometer and the overlay keep running while CarPlay or any other app is in front.
@@ -174,7 +177,7 @@ android/                      Android app (Kotlin + Jetpack Compose)
       Updater.kt              In-app updates
       Core.kt                 Shared singleton
     ui/
-      Layouts.kt, Layouts2.kt The 13 dashboard themes
+      Layouts.kt, Layouts2.kt, Vice.kt  The 14 dashboard themes
       Common.kt               Top bar, dock, shared widgets
       Sheets.kt               Settings, apps, acceleration sheets
       Maintenance.kt          Oil + checklist sheet

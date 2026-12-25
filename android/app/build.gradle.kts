@@ -12,8 +12,8 @@ android {
         applicationId = "com.carlauncher"
         minSdk = 21          // head units are often old Android
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.9"
+        versionCode = 12
+        versionName = "0.11"
         // -PnoHome builds a test copy (com.carlauncher.test) that is NOT a home app, to check whether a head unit blocks launchers
         val noHome = project.hasProperty("noHome")
         manifestPlaceholders["homeCategory"] = if (noHome) "android.intent.category.DEFAULT" else "android.intent.category.HOME"
