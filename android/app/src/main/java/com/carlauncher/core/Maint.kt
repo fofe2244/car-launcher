@@ -27,7 +27,7 @@ object Maint {
 
     private const val DAY = 86_400_000L
 
-    fun status(km: Int, months: Int, lastKm: Float, lastTime: Long, odo: Double, now: Long = System.currentTimeMillis()): Status {
+    fun status(km: Int, months: Int, lastKm: Float, lastTime: Long, odo: Double, now: Long = Clock.now()): Status {
         if (lastKm < 0 && lastTime <= 0) return Status(null, null, false, false)
         val kmLeft = if (km > 0 && lastKm >= 0) (lastKm + km - odo).toInt() else null
         val daysLeft = if (months > 0 && lastTime > 0) ((lastTime + months * 30L * DAY - now) / DAY).toInt() else null

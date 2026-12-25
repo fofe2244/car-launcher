@@ -51,6 +51,7 @@ class DriveService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startInForeground()   // again from the visible launcher: that lifts Android's background-location limit on a boot start
         if (intent?.action == ACTION_REFRESH) updateOverlay(Core.engine.state.value)
         return START_STICKY
     }
@@ -128,7 +129,8 @@ class DriveService : Service() {
         val pr = Core.prefs
         if (!pr.maintAlerts) return
         val due = com.carlauncher.core.Maint.dueNames(pr, Core.engine.state.value.odoKm, pr.arabic)
-        val now = System.currentTimeMillis()
+        if (com.carlauncher.core.Clock.wrong) return
+        val now = com.carlauncher.core.Clock.now()
         if (due.isEmpty() || now - pr.lastMaintNotify < 20 * 3_600_000L) return
         pr.lastMaintNotify = now
         val nm = getSystemService(NotificationManager::class.java)
@@ -147,7 +149,7 @@ class DriveService : Service() {
     /** Camera: once when it comes into range, again (urgent) inside 250 m if still too fast. Over-speed: on crossing, then every 20 s. */
     private fun watchAlerts(s: CarState) {
         val pr = Core.prefs; val alerts = Core.alerts
-        val t = Str(pr.arabic); val now = System.currentTimeMillis()
+        val t = Str(pr.arabic); val now = android.os.SystemClock.elapsedRealtime()
         val limit = s.roadLimit ?: pr.fallbackLimit
         val cam = s.camera
         if (cam == null || !pr.cameraAlerts) { camAlerted = false; camUrgent = false }
@@ -174,6 +176,12 @@ class DriveService : Service() {
         private const val CH = "drive"
         private const val CH_MAINT = "maint"
         const val ACTION_REFRESH = "com.carlauncher.REFRESH_OVERLAY"
+        fun hasLocation(ctx: Context) = Build.VERSION.SDK_INT < 23 || ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        fun hasBackgroundLocation(ctx: Context) = Build.VERSION.SDK_INT < 29 || ctx.checkSelfPermission(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        /** Boot start. Without "allow all the time" Android gives a background-started service no GPS (and Android 14+ refuses it). */
+        fun startInBackground(ctx: Context) {
+            if (hasLocation(ctx) && (Build.VERSION.SDK_INT < 34 || hasBackgroundLocation(ctx))) start(ctx)
+        }
         fun start(ctx: Context, refresh: Boolean = false) {
             val i = Intent(ctx, DriveService::class.java).apply { if (refresh) action = ACTION_REFRESH }
             runCatching { if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i) }

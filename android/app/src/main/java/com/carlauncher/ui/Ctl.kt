@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import com.carlauncher.core.Astro
 import com.carlauncher.core.Brightness
 import com.carlauncher.core.CarState
+import com.carlauncher.core.Clock
 import com.carlauncher.core.Prefs
 import java.util.Calendar
 import kotlin.math.roundToInt
@@ -53,6 +54,8 @@ class Ctl(
     var nowPlaying by mutableStateOf(NowPlaying(null, null, false, 0f))
     var notifAllowed by mutableStateOf(false)
     var overlayAllowed by mutableStateOf(true)
+    var bgAllowed by mutableStateOf(true)      // location "all the time": needed to record when CarPlay opens first
+    var battAllowed by mutableStateOf(true)
 
     val autoActive get() = prefs.autoBright && overridePhaseStart < 0
 
@@ -69,7 +72,7 @@ class Ctl(
 
     var day: Astro.Day? = null
     fun currentAuto(): Brightness.Auto {
-        val c = Calendar.getInstance()
+        val c = Clock.cal()
         return Brightness.auto(day, c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE) + c.get(Calendar.SECOND) / 60f)
     }
 
@@ -108,16 +111,17 @@ class View(val s: CarState, val p: Prefs, val t: Str) {
 
     private val cal = Calendar.getInstance().apply { timeInMillis = s.now }
     private val minute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
-    val clock: String = run { val h = cal.get(Calendar.HOUR).let { if (it == 0) 12 else it }; "$h:${cal.get(Calendar.MINUTE).toString().padStart(2, '0')}" }
-    val ampm = if (cal.get(Calendar.AM_PM) == 0) t.am else t.pm
-    val date = "${t.days[cal.get(Calendar.DAY_OF_WEEK) - 1]} ${cal.get(Calendar.DAY_OF_MONTH)} ${t.months[cal.get(Calendar.MONTH)]}"
-    val hijri: String = Astro.hijri(cal)?.let { (d, m, y) -> if (t.ar) "$d ${Astro.hijriAr[m - 1]} ${y}هـ" else "$d ${Astro.hijriEn[m - 1]} $y AH" } ?: ""
+    /** Shows dashes while the unit's clock is known to be wrong (until the first GPS fix brings the real time). */
+    val clock: String = if (Clock.wrong) "--:--" else run { val h = cal.get(Calendar.HOUR).let { if (it == 0) 12 else it }; "$h:${cal.get(Calendar.MINUTE).toString().padStart(2, '0')}" }
+    val ampm = if (Clock.wrong) "" else if (cal.get(Calendar.AM_PM) == 0) t.am else t.pm
+    val date = if (Clock.wrong) t.clockWait else "${t.days[cal.get(Calendar.DAY_OF_WEEK) - 1]} ${cal.get(Calendar.DAY_OF_MONTH)} ${t.months[cal.get(Calendar.MONTH)]}"
+    val hijri: String = if (Clock.wrong) "" else Astro.hijri(cal)?.let { (d, m, y) -> if (t.ar) "$d ${Astro.hijriAr[m - 1]} ${y}هـ" else "$d ${Astro.hijriEn[m - 1]} $y AH" } ?: ""
     fun hm(mins: Int): String { val m = ((mins % 1440) + 1440) % 1440; val h = (m / 60) % 12; return "${if (h == 0) 12 else h}:${(m % 60).toString().padStart(2, '0')}" }
     val prayerTimes: List<Int> = s.day?.prayers() ?: listOf(312, 715, 895, 1035, 1125)
     val nextIdx = prayerTimes.indexOfFirst { it > minute }.let { if (it < 0) 0 else it }
     val prName = t.prayers[nextIdx]
     val prTime = hm(prayerTimes[nextIdx])
-    val prIn: String = run {
+    val prIn: String = if (Clock.wrong) "--" else run {
         var d = prayerTimes[nextIdx] - minute; if (d < 0) d += 1440
         if (d >= 60) "${d / 60}:${(d % 60).toString().padStart(2, '0')}" else "$d ${t.minW}"
     }

@@ -170,6 +170,14 @@ private fun SettingsBody(ctl: Ctl, v: View) {
                 }
             }
         }
+        item {
+            Row2(t.autoRec) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (ctl.bgAllowed && ctl.battAllowed) T(t.autoRecOn, 16.sp, p.acc, weight = FontWeight.Bold)
+                    else Btn(if (ctl.bgAllowed) t.autoRecLast else t.autoRecAllow) { ctl.system("autorec") }
+                }
+            }
+        }
         item { Row2(t.maint) { Btn(if (v.maintDue.isNotEmpty()) "${t.maintDueT}: ${v.maintDue.size}" else if (v.oilLeft != null) "${t.oil} · ${t.oilLeftTxt(v.oilLeft)}" else t.edit) { ctl.sheet = Sheet.OIL } } }
         item { Row2(t.margin) { Stepper("+${pr.margin}", { pr.setMarginKmh(pr.margin - 5) }, { pr.setMarginKmh(pr.margin + 5) }) } }
         item { Row2(t.fallback) { Stepper("${pr.fallbackLimit}", { pr.setFallbackKmh(pr.fallbackLimit - 10) }, { pr.setFallbackKmh(pr.fallbackLimit + 10) }) } }

@@ -1,6 +1,7 @@
 package com.carlauncher
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -84,7 +85,7 @@ class MainActivity : ComponentActivity() {
             val s = raw   // texts use the 10 Hz values; gauges read Live.* in their draw code
             // Auto day/night: light background from sunrise to maghrib, the chosen (dark) background otherwise.
             val isDay = raw.day?.let { d -> val c = java.util.Calendar.getInstance().apply { timeInMillis = raw.now }; val m = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE); m >= d.sunrise && m < d.maghrib }
-                ?: (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17)
+                ?: (com.carlauncher.core.Clock.cal().get(java.util.Calendar.HOUR_OF_DAY) in 6..17)
             val bgNow = if (!prefs.autoTheme) prefs.background else if (isDay) 4 else {
                 val chosen = if (prefs.background >= 0) prefs.background else LAYOUTS[prefs.layout.coerceIn(0, LAYOUTS.lastIndex)].bg
                 if (chosen == 4) 0 else chosen
@@ -127,7 +128,20 @@ class MainActivity : ComponentActivity() {
     // The engine lives in DriveService so speed, trip and Saher alerts keep going (with the floating warning) while CarPlay etc. is open.
     override fun onStart() { super.onStart(); com.carlauncher.core.Core.uiVisible = true; startDrive(); DriveService.start(this, refresh = true) }
     override fun onStop() { super.onStop(); com.carlauncher.core.Core.uiVisible = false; DriveService.start(this, refresh = true) }
-    override fun onResume() { super.onResume(); immersive(); ctl.notifAllowed = notifAllowed(); ctl.overlayAllowed = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this) }
+    override fun onResume() { super.onResume(); immersive(); ctl.notifAllowed = notifAllowed(); ctl.overlayAllowed = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
+        ctl.bgAllowed = DriveService.hasBackgroundLocation(this); ctl.battAllowed = battAllowed()
+        // Ask once by itself: without it the odometer misses every drive where CarPlay opens before the launcher.
+        if (!ctl.bgAllowed && !prefs.bgAsked && DriveService.hasLocation(this)) { prefs.bgAsked = true; askAutoRecord() }
+    }
+    private fun battAllowed() = Build.VERSION.SDK_INT < 23 || (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName)
+    /** Step 1: location "all the time". Step 2: keep the head unit from stopping the recorder to save power. */
+    @SuppressLint("BatteryLife")
+    private fun askAutoRecord() {
+        if (!DriveService.hasBackgroundLocation(this)) {
+            android.widget.Toast.makeText(this, Str(prefs.arabic).autoRecHint, android.widget.Toast.LENGTH_LONG).show()
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 2)
+        } else if (!battAllowed()) startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+    }
     private fun startDrive() {
         val hasLoc = Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (hasLoc) DriveService.start(this) else engine.start()   // without location a foreground location service is not allowed
@@ -205,6 +219,7 @@ class MainActivity : ComponentActivity() {
                 "notif" -> startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 "diag" -> startActivity(Intent(this, DiagActivity::class.java))
                 "overlay" -> if (Build.VERSION.SDK_INT >= 23) startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                "autorec" -> askAutoRecord()
                 "check" -> com.carlauncher.core.Updater.check(this, com.carlauncher.core.Updater.DEFAULT_SERVER)
                 "update" -> com.carlauncher.core.Updater.install(this, com.carlauncher.core.Updater.DEFAULT_SERVER)
                 "sound" -> {

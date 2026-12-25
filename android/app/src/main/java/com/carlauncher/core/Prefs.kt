@@ -81,7 +81,7 @@ class Prefs(ctx: Context) {
 
     // Trip + odometer survive restarts.
     fun loadTrip(): Triple<Double, Long, Float> = Triple(sp.getFloat("tripKm", 0f).toDouble(), sp.getLong("tripSec", 0), sp.getFloat("tripMax", 0f))
-    fun loadOdo(): Double = sp.getFloat("odo", 0f).toDouble()
+    fun loadOdo(): Double = if (sp.contains("odoD")) Double.fromBits(sp.getLong("odoD", 0)) else sp.getFloat("odo", 0f).toDouble()
     // Acceleration timer: the user picks the speed range (from → to). Last/best are kept per range; 0–100 keeps the old keys.
     var accFrom by mutableIntStateOf(sp.getInt("accFrom", 0)); private set
     var accTo by mutableIntStateOf(sp.getInt("accTo", 100)); private set
@@ -93,12 +93,21 @@ class Prefs(ctx: Context) {
     fun loadAccLast(f: Int, t: Int): Float? = sp.getFloat(accKey("t", f, t), -1f).takeIf { it > 0 }
     fun loadAccBest(f: Int, t: Int): Float? = sp.getFloat(accKey("b", f, t), -1f).takeIf { it > 0 }
     fun saveAcc(f: Int, t: Int, last: Float?, best: Float?) { sp.edit().putFloat(accKey("t", f, t), last ?: -1f).putFloat(accKey("b", f, t), best ?: -1f).apply() }
-    fun saveTrip(km: Double, sec: Long, max: Float, odo: Double) {
-        sp.edit().putFloat("tripKm", km.toFloat()).putLong("tripSec", sec).putFloat("tripMax", max).putFloat("odo", odo.toFloat()).apply()
+    val lastGoodTime get() = sp.getLong("goodTime", 0L)
+    /** Position that belongs to the saved odometer value; the gap to the next start is distance the launcher missed. */
+    fun odoPos(): Pair<Double, Double>? = if (sp.contains("odoLat")) sp.getFloat("odoLat", 0f).toDouble() to sp.getFloat("odoLon", 0f).toDouble() else null
+    fun clearOdoPos() { sp.edit().remove("odoLat").remove("odoLon").apply() }
+    var bgAsked: Boolean
+        get() = sp.getBoolean("bgAsked", false)
+        set(v) { sp.edit().putBoolean("bgAsked", v).apply() }
+    fun saveTrip(km: Double, sec: Long, max: Float, odo: Double, pos: Pair<Double, Double>?, goodTime: Long) {
+        val e = sp.edit().putLong("odoD", odo.toBits())
+        pos?.let { (la, lo) -> e.putFloat("odoLat", la.toFloat()).putFloat("odoLon", lo.toFloat()).putFloat("lat", la.toFloat()).putFloat("lon", lo.toFloat()) }
+        if (goodTime > 0) e.putLong("goodTime", goodTime)
+        e.putFloat("tripKm", km.toFloat()).putLong("tripSec", sec).putFloat("tripMax", max).putFloat("odo", odo.toFloat()).apply()
     }
     fun lastPos(): Pair<Double, Double>? {
         val la = sp.getFloat("lat", 999f); val lo = sp.getFloat("lon", 999f)
         return if (la > 900) null else la.toDouble() to lo.toDouble()
     }
-    fun savePos(lat: Double, lon: Double) { sp.edit().putFloat("lat", lat.toFloat()).putFloat("lon", lon.toFloat()).apply() }
 }

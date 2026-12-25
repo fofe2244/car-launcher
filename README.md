@@ -73,6 +73,12 @@ speed cameras, prayer times and the Qibla — no car connection, no internet nee
 ### Car odometer
 - Type your car's real odometer reading once; GPS distance keeps adding to it while you drive (also while CarPlay is open).
 - Shown in the top bar of every theme.
+- **Records from the moment the head unit boots**, even if CarPlay opens first and the launcher is never shown.
+- Saved every 100 m and at every stop, so switching the ignition off loses almost nothing.
+- Distance missed in tunnels, or while the launcher was not running, is estimated from the last saved position.
+
+### Correct time
+- Many head units lose their clock when the car is off. After the first GPS fix the launcher shows satellite time instead, and shows `--:--` while the clock is known to be wrong.
 
 ### Maintenance
 - **Oil change**: interval (5,000 / 7,500 / 10,000 km or custom), odometer at the last change, km left with a progress bar, a one-tap "changed now", oil type, number of bottles, price per bottle, filter price, and an **automatic total cost**.
@@ -110,7 +116,8 @@ speed cameras, prayer times and the Qibla — no car connection, no internet nee
 2. Open it and allow "Install unknown apps" when Android asks.
 3. Press the Home button and pick **Car Launcher** → **Always**.
 4. In Settings, grant what you want to use:
-   - **Location** (required) — speed and everything else.
+   - **Location** (required) — speed and everything else. Choose **Allow all the time** so the odometer also records when CarPlay opens first.
+   - **Battery optimisation exemption** — keeps the recorder running (Settings → Record from the moment the car starts).
    - **Display over other apps** — the floating overlay.
    - **Notifications** — maintenance reminders.
    - **Modify system settings** — auto brightness.
@@ -151,10 +158,13 @@ android/                      Android app (Kotlin + Jetpack Compose)
   app/src/main/java/com/carlauncher/
     MainActivity.kt           Home activity, permissions, system actions
     DriveService.kt           Foreground service: engine, alerts, overlay, maintenance reminders
+    BootReceiver.kt           Starts recording when the head unit boots
     OverlayView.kt            Floating speed / camera card (Canvas)
     MediaListener.kt          Notification listener for now-playing
     core/
       CarEngine.kt            GPS/GNSS/NMEA → live state, trip, odometer, accel timer, simulator
+      Odometer.kt             Distance from GPS fixes, including missed gaps
+      Clock.kt                GPS time and time-zone correction
       RoadDb.kt               Offline speed-limit + camera lookups
       Alerts.kt               Synthesised alert sounds + TTS
       Astro.kt                Prayer times, sunrise/sunset, Qibla, Hijri

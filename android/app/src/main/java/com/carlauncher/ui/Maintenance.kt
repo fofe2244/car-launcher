@@ -133,7 +133,7 @@ internal fun OilBody(ctl: Ctl, v: View) {
                         else -> ""
                     }
                     T(left, 15.sp, color, weight = FontWeight.Bold); Spacer(Modifier.width(12.dp))
-                    Btn(t.done) { pr.setMaintDone(it.id, odo.toFloat(), System.currentTimeMillis()) }
+                    Btn(t.done) { pr.setMaintDone(it.id, odo.toFloat(), com.carlauncher.core.Clock.now()) }
                 }
             }
         }

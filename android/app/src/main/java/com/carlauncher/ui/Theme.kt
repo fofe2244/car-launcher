@@ -101,6 +101,12 @@ class Str(val ar: Boolean) {
     fun sayCamera(m: Int, lim: Int) = if (ar) "كاميرا ساهر بعد $m متر، الحد $lim" else "Speed camera in $m meters, limit $lim"
     fun sayOver(lim: Int) = if (ar) "تجاوزت السرعة، الحد $lim" else "Over the speed limit, $lim"
     val sayAvg = s("بداية ساهر متوسط السرعة", "Average speed camera ahead")
+    val autoRec = s("تسجيل العداد من أول تشغيل السيارة", "Record from the moment the car starts")
+    val autoRecOn = s("شغّال ✓", "On ✓")
+    val autoRecLast = s("الخطوة الأخيرة", "Last step")
+    val clockWait = s("الوقت من GPS…", "Time from GPS…")
+    val autoRecAllow = s("فعّل", "Turn on")
+    val autoRecHint = s("اختر «السماح طوال الوقت» عشان يسجّل العداد حتى لو فتح كاربلاي أول", "Choose \"Allow all the time\" so the odometer records even when CarPlay opens first")
     val bgRunning = s("يتابع السرعة وساهر في الخلفية", "Watching speed and cameras in the background")
     val overlay = s("تحذير فوق التطبيقات (كاربلاي وغيره)", "Warning over other apps (CarPlay etc.)")
     val overlayAlways = s("اعرض السرعة دائماً فوق التطبيقات", "Always show speed over other apps")

@@ -37,8 +37,8 @@ object Astro {
         return decl to eqt
     }
 
-    fun day(lat: Double, lon: Double, cal: Calendar = Calendar.getInstance()): Day {
-        val tz = TimeZone.getDefault().getOffset(cal.timeInMillis) / 3_600_000.0
+    fun day(lat: Double, lon: Double, cal: Calendar = Clock.cal()): Day {
+        val tz = cal.timeZone.getOffset(cal.timeInMillis) / 3_600_000.0
         val jd = julian(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH)) - lon / (15 * 24)
         fun noon(t: Double) = fixHour(12 - sun(jd + t).second)
         fun angleTime(angle: Double, t: Double, ccw: Boolean): Double {
@@ -69,10 +69,10 @@ object Astro {
     }
 
     /** (day, month 1..12, year) using Umm al-Qura where the platform has it (API 24+). */
-    fun hijri(cal: Calendar = Calendar.getInstance()): Triple<Int, Int, Int>? {
+    fun hijri(cal: Calendar = Clock.cal()): Triple<Int, Int, Int>? {
         if (Build.VERSION.SDK_INT < 24) return null
         return try {
-            val ic = android.icu.util.IslamicCalendar()
+            val ic = android.icu.util.IslamicCalendar(android.icu.util.TimeZone.getTimeZone(cal.timeZone.id))
             ic.calculationType = android.icu.util.IslamicCalendar.CalculationType.ISLAMIC_UMALQURA
             ic.timeInMillis = cal.timeInMillis
             Triple(ic.get(android.icu.util.Calendar.DAY_OF_MONTH), ic.get(android.icu.util.Calendar.MONTH) + 1, ic.get(android.icu.util.Calendar.YEAR))

@@ -71,6 +71,10 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
     private var prevFix: Location? = null
 
     // integrators
+    // distance measured by the GPS listener, waiting for the next tick to add it (guarded by lock)
+    private val lock = Any(); private val meter = Odometer()
+    private var pendTripKm = 0.0; private var pendSec = 0.0; private var pendOdoKm = 0.0; private var simOdo = 0.0
+    private var lastAskAt = 0L; @Volatile private var realFix = false; private var savedOdo = -1.0; private var wasMoving = false
     private var tripKm = 0.0; private var tripSec = 0.0; private var tripMax = 0f; private var odo = 0.0
     private var last0100: Float? = null; private var run: Float? = null; private var best0100: Float? = null
     @Volatile private var armed = false
@@ -86,7 +90,9 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
     init {
         prefs.loadTrip().let { tripKm = it.first; tripSec = it.second.toDouble(); tripMax = it.third }
         odo = prefs.loadOdo(); loadAccRange()
-        prefs.lastPos()?.let { lat = it.first; lon = it.second }
+        prefs.lastPos()?.let { lat = it.first; lon = it.second; Clock.fixZone(lat, lon) }
+        Clock.lastGood = prefs.lastGoodTime
+        meter.setReference(prefs.odoPos())
     }
 
     /** New 0–100 run: cancels any run in progress; timing starts when the car pulls away from a stop. */
@@ -96,11 +102,17 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
     private fun loadAccRange() { accF = prefs.accFrom; accT = prefs.accTo; last0100 = prefs.loadAccLast(accF, accT); best0100 = prefs.loadAccBest(accF, accT); run = null }
 
     /** The user types the car's real odometer reading; from then on GPS distance keeps adding to it. */
-    fun setOdo(km: Double) { odo = km.coerceAtLeast(0.0); save() }
+    fun setOdo(km: Double) {
+        synchronized(lock) { odo = km.coerceAtLeast(0.0); pendOdoKm = 0.0; simOdo = 0.0; if (!realFix) prefs.clearOdoPos() }
+        meter.setReference(null); save()
+    }
 
     fun resetTrip() { tripKm = 0.0; tripSec = 0.0; tripMax = 0f; save() }
 
-    private fun save() = prefs.saveTrip(tripKm, tripSec.toLong(), tripMax, odo)
+    private fun save() {
+        savedOdo = odo
+        prefs.saveTrip(tripKm, tripSec.toLong(), tripMax, odo, if (realFix) lat to lon else null, if (Clock.synced) Clock.now() else 0L)
+    }
 
     fun start() {
         if (scope != null) return
@@ -118,11 +130,14 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
         }
         s.launch(Dispatchers.IO) {
             while (isActive) {
-                if (!prefs.simulate && System.currentTimeMillis() - lastFixAt < 5000) {
+                if (!prefs.simulate && android.os.SystemClock.elapsedRealtime() - lastFixAt < 5000) {
                     val h = if (shownSpeed > 8) shownHeading.toDouble() else null
                     roadLimit = runCatching { roads.limitAt(lat, lon, h) }.getOrNull()
                     camera = if (prefs.cameraAlerts && h != null) runCatching { roads.cameraAhead(lat, lon, h) }.getOrNull() else null
                 }
+                // Fixes stopped although we had some (a system clock jump can make Android stop delivering them): ask again.
+                val el = android.os.SystemClock.elapsedRealtime()
+                if (!prefs.simulate && lastFixAt > 0 && el - lastFixAt > 20_000 && el - lastAskAt > 60_000) { lastAskAt = el; stopGps(); startGps() }
                 delay(1500)
             }
         }
@@ -130,17 +145,19 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
 
     fun stop() {
         scope?.cancel(); scope = null
-        stopGps(); save(); prefs.savePos(lat, lon)
+        stopGps(); save()
     }
 
     // ---------------------------------------------------------------- GPS
     private val locListener = object : LocationListener {
         override fun onLocationChanged(l: Location) {
-            val now = System.currentTimeMillis()
+            val now = android.os.SystemClock.elapsedRealtime()
+            val at = (l.elapsedRealtimeNanos / 1_000_000).let { if (now - it in 0..10_000) it else now }   // some GPS drivers fill this in wrongly
+            Clock.onFix(l.time, at); Clock.fixZone(l.latitude, l.longitude)
             val p = prevFix
             val v = if (l.hasSpeed()) l.speed * 3.6f else 0f
             if (p != null) {
-                val dt = (l.time - p.time) / 1000f
+                val dt = (l.elapsedRealtimeNanos - p.elapsedRealtimeNanos) / 1e9f
                 if (dt in 0.2f..3f) {
                     val dv = (v - gpsSpeed) / 3.6f / dt
                     gLong = gLong * 0.6f + (dv / 9.81f) * 0.4f
@@ -153,9 +170,11 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
                 }
             }
             gpsSpeed = if (v < 2f) 0f else v
+            val steps = meter.onFix(at, l.latitude, l.longitude, gpsSpeed, if (l.hasAccuracy()) l.accuracy else 20f)
+            synchronized(lock) { for (st in steps) { pendOdoKm += st.km; if (st.trip) { pendTripKm += st.km; pendSec += st.sec } } }
             if (l.hasBearing() && v > 5) gpsBearing = l.bearing
             if (l.hasAltitude()) ellAlt = l.altitude.toFloat()
-            lat = l.latitude; lon = l.longitude; lastFixAt = now; prevFix = l
+            lat = l.latitude; lon = l.longitude; lastFixAt = now; prevFix = l; realFix = true
             fixSignal.trySend(Unit)
         }
         @Deprecated("old API") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
@@ -212,7 +231,7 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
 
     // ---------------------------------------------------------------- 10 Hz loop
     private fun tick(dt: Float) {
-        val now = System.currentTimeMillis()
+        val now = Clock.now()
         val simOn = prefs.simulate
         val fix: Boolean
         var target: Float
@@ -226,7 +245,7 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
             sats = 12; inView = 18
             mslAlt = sim.alt
         } else {
-            fix = now - lastFixAt < 3000
+            fix = lastFixAt > 0 && android.os.SystemClock.elapsedRealtime() - lastFixAt < 3000
             target = if (fix) gpsSpeed else 0f
             gpsBearing?.let { b ->
                 var d = b - shownHeading; if (d > 180) d -= 360; if (d < -180) d += 360
@@ -240,11 +259,15 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
         val v = shownSpeed
 
         // trip
-        if (v > 2) {
-            val km = v / 3600.0 * dt
-            tripKm += km; odo += km; tripSec += dt
-            tripMax = max(tripMax, v)
+        synchronized(lock) {
+            odo += pendOdoKm; tripKm += pendTripKm; tripSec += pendSec
+            pendOdoKm = 0.0; pendTripKm = 0.0; pendSec = 0.0
         }
+        if (simOn && v > 2) {   // the demo drive must never change the car's real odometer
+            val km = v / 3600.0 * dt
+            tripKm += km; simOdo += km; tripSec += dt
+        } else if (!simOn) simOdo = 0.0
+        if (v > 2) tripMax = max(tripMax, v)
         // acceleration timer over the user's range (accF → accT km/h); crossing times are interpolated inside the tick
         if (prefs.accFrom != accF || prefs.accTo != accT) loadAccRange()
         val startAt = if (accF == 0) 0.5f else accF.toFloat()
@@ -288,10 +311,13 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
                 track += doubleArrayOf(curLat, curLon); if (track.size > 400) track.removeAt(0)
             }
         }
-        if (ticks % 600 == 0L) save()
+        // The unit loses power with the ignition, without warning: save on every stop, every 100 m, and once a minute.
+        val moving = v > 2
+        if ((wasMoving && !moving) || abs(odo - savedOdo) >= 0.1 || ticks % 600 == 0L) save()
+        wasMoving = moving
 
-        val cal = java.util.Calendar.getInstance()
-        val key = cal.get(java.util.Calendar.DAY_OF_YEAR) * 1000 + (curLat * 10).toInt()
+        val cal = Clock.cal()
+        val key = (cal.get(java.util.Calendar.DAY_OF_YEAR) * 1000 + (curLat * 10).toInt()) * 100 + cal.get(java.util.Calendar.ZONE_OFFSET) / 900_000
         if (key != dayKey) { day = Astro.day(curLat, curLon, cal); dayKey = key }
 
         // Snap tiny values to zero so a parked car produces identical states:
@@ -302,7 +328,7 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
         _state.value = CarState(
             speed = v, hasFix = fix, heading = shownHeading, altitude = alt, grade = grade,
             gLong = gLong, gLat = gLat, sats = sats, satsInView = inView, lat = curLat, lon = curLon,
-            tripKm = tripKm, tripSec = tripSec.toLong(), tripMax = tripMax, odoKm = odo,
+            tripKm = tripKm, tripSec = tripSec.toLong(), tripMax = tripMax, odoKm = odo + simOdo,
             altHist = if (ticks % 50 == 0L || _state.value.altHist.isEmpty()) altHist.toList() else _state.value.altHist,
             track = if (ticks % 10 == 0L || _state.value.track.isEmpty()) track.toList() else _state.value.track,
             roadLimit = roadLimit, camera = camera, run0100 = run, last0100 = last0100, best0100 = best0100, armed0100 = armed,
