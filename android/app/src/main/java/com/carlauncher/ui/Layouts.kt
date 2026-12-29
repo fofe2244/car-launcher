@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -38,18 +37,18 @@ fun Dashboard(layout: Int, v: View, ctl: Ctl) {
     when (layout) {
         1 -> CockpitL(v, ctl); 2 -> CalmL(v, ctl); 3 -> SplitL(v, ctl); 4 -> ClassicL(v, ctl)
         5 -> WidgetsL(v, ctl); 6 -> RallyL(v, ctl); 7 -> PulseL(v, ctl); 8 -> MinimalL(v, ctl)
-        9 -> NeonL(v, ctl); 10 -> GridL(v, ctl); 11 -> AeroL(v, ctl); 12 -> DataL(v, ctl); VICE -> ViceL(v, ctl); else -> OrbitL(v, ctl)
+        9 -> NeonL(v, ctl); 10 -> GridL(v, ctl); 11 -> AeroL(v, ctl); 12 -> DataL(v, ctl); VICE -> ViceL(v, ctl); GLASS -> GlassL(v, ctl); else -> OrbitL(v, ctl)
     }
 }
 
 /** Shared frame: top bar, the layout's body, bottom dock (brightness lives in Settings). */
 @Composable
-internal fun Frame(v: View, ctl: Ctl, num: FontFamily, dockH: Dp = 96.dp, dockRow: Boolean = false,
+internal fun Frame(v: View, ctl: Ctl, num: FontFamily, dockH: Dp = 100.dp, dockRow: Boolean = false,
                   top: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (top != null) top() else TopBar(v, ctl, num)
         Column(Modifier.weight(1f).fillMaxWidth(), content = body)
-        Dock(ctl, Modifier.fillMaxWidth().height(dockH), row = dockRow, r = if (dockRow) 16.dp else 20.dp)
+        Dock(ctl, Modifier.fillMaxWidth().height(dockH), row = dockRow)
     }
 }
 
@@ -60,21 +59,32 @@ internal fun DrawScope.label(tm: TextMeasurer, s: String, at: Offset, color: Col
 
 internal fun polar(c: Offset, r: Float, deg: Float) = Offset(c.x + r * cos(Math.toRadians(deg.toDouble())).toFloat(), c.y + r * sin(Math.toRadians(deg.toDouble())).toFloat())
 
-/** 270° speed arc, 0–240 km/h, with ticks, labels and the limit marker. */
+/** Metal fill of a swept gauge: bright at the top, sinking into the accent. Red over the limit. */
+internal fun DrawScope.sweep(p: Pal, over: Boolean, r: Float, tinted: Boolean = false, cy: Float = center.y) = Brush.verticalGradient(
+    if (over) listOf(Color(0xFFFF6A5E), Color(0xFFB3170F)) else if (tinted || p.light) listOf(lerp(p.acc, Color.White, if (p.light) .12f else .45f), p.acc, mix(p.acc, .72f)) else listOf(Color.White, Color(0xFFB9C4C4), mix(p.acc, .55f)), cy - r, cy + r)
+
+/** 270° speed gauge, 0–240 km/h. With [labels]: a full instrument face with a metal wedge. Without: a slim luminous ring for small tiles. */
 internal fun DrawScope.speedArc(tm: TextMeasurer, v: View, p: Pal, font: FontFamily, width: Float = 26f, labels: Boolean = true) {
-    val c = center; val r = size.minDimension / 2 - width
-    val tl = Offset(c.x - r, c.y - r); val sz = Size(2 * r, 2 * r)
-    drawArc(p.card2, 135f, 270f, false, tl, sz, style = Stroke(width, cap = StrokeCap.Round))
-    val frac = (Live.speed / 240f).coerceIn(0f, 1f)
-    if (frac > 0.002f) drawArc(if (v.over) RED else p.acc, 135f, 270f * frac, false, tl, sz, style = Stroke(width, cap = StrokeCap.Round))
-    for (k in 0..240 step 10) {
-        val a = 135f + k / 240f * 270f; val big = k % 40 == 0
-        drawLine(if (big) p.txt.copy(alpha = .7f) else p.mut.copy(alpha = .5f), polar(c, r - width / 2 - (if (big) 18 else 10), a), polar(c, r - width / 2 - 4, a), if (big) 3f else 1.5f)
-        if (labels && big) label(tm, "$k", polar(c, r - width / 2 - 40, a), p.mut, 17f, font)
+    val f = (Live.speed / 240f).coerceIn(0f, 1f); val la = 135f + (v.limit / 240f).coerceIn(0f, 1f) * 270f
+    if (!labels) {
+        val c = center; val w = width * .8f; val r = size.minDimension / 2 - width; val tl = Offset(c.x - r, c.y - r); val sz = Size(2 * r, 2 * r); val st = Stroke(w, cap = StrokeCap.Round)
+        drawArc((if (v.over) RED else p.acc).copy(alpha = .18f), 135f, 270f, false, tl, sz, style = st)
+        if (f > .002f) drawArc(sweep(p, v.over, r, tinted = true), 135f, 270f * f, false, tl, sz, style = st)
+        drawLine(if (v.over) Color.White else RED, polar(c, r - w / 2 - 3, la), polar(c, r + w / 2 + 3, la), 5f, StrokeCap.Round)
+        return
     }
-    val la = 135f + (v.limit / 240f).coerceIn(0f, 1f) * 270f
-    drawLine(RED, polar(c, r - width / 2 - 2, la), polar(c, r + width / 2 + 2, la), 5f, StrokeCap.Round)
-    drawCircle(Color.White, width * 0.42f, polar(c, r, 135f + 270f * frac))
+    val full = size.minDimension / 2; val r = full - 12; val h = r * .57f; val m = (r + h) / 2
+    face(p, full - 4)
+    if (f > .001f) drawArc(sweep(p, v.over, r), 135f, 270f * f, false, Offset(center.x - m, center.y - m), Size(2 * m, 2 * m), style = Stroke(r - h))
+    val out = if (p.light) Color(0xFF2A2D31) else Color.White; val on = if (v.over || p.light) Color.White else Color.Black
+    for (k in 0..240 step 5) {
+        val a = 135f + k / 240f * 270f; val big = k % 20 == 0
+        ink(r, 135f, 270f * f, a, false, out, on) { drawLine(it.copy(alpha = if (big) .95f else .45f), polar(center, r - (if (big) 14 else 8), a), polar(center, r - 1, a), if (big) 2.8f else 1.6f) }
+        val at = if (k == 0) a + 7 else a
+        if (big) ink(r, 135f, 270f * f, at, true, out, on) { label(tm, "$k", polar(center, r - 34, at), it, 16f, font) }
+    }
+    drawLine(if (v.over) Color.White else RED, polar(center, r - 18, la), polar(center, r + 5, la), 6f, StrokeCap.Round)
+    hub(p, h, if (v.over) RED else p.acc)
 }
 
 // ================================================================ 1 · Orbit
@@ -95,15 +105,12 @@ private fun OrbitL(v: View, ctl: Ctl) {
                 TripCard(v, ctl, n, Modifier.weight(1f).fillMaxWidth())
             }
             Box(Modifier.width(420.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                Ltr { Canvas(Modifier.size(400.dp)) { speedArc(tm, v, p, n) } }
+                Ltr { Canvas(Modifier.size(420.dp)) { speedArc(tm, v, p, n) } }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    T("${v.speed}", 120.sp, if (v.over) RED else p.txt, n, FontWeight.SemiBold, lh = 120.sp)
+                    T("${v.speed}", 96.sp, if (v.over) RED else p.txt, n, FontWeight.SemiBold, lh = 98.sp)
                     T(t.kmh, 16.sp, p.mut)
                 }
-                Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LimitSign(v.limit, v.over, 46.dp, n); Spacer(Modifier.width(10.dp))
-                    Column { T("${t.odometer} · ${t.limit} ${v.limit}", 12.sp, p.mut); T("${v.odo} ${t.km}", 17.sp) }
-                }
+                Box(Modifier.align(Alignment.Center).padding(top = 318.dp)) { LimitSign(v.limit, v.over, 62.dp, n) }
             }
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 HeadingCard(v, n, Modifier.weight(1f).fillMaxWidth())
@@ -162,7 +169,8 @@ internal fun DrawScope.segRing(frac: Float, p: Pal, color: Color, segs: Int = 40
     for (i in 0 until segs) {
         val a = 135f + i * 270f / segs
         val on = if (center0) { val mid = segs / 2; val k = (frac * mid).roundToInt(); if (k >= 0) i in mid until mid + k else i in mid + k until mid } else i < (frac * segs).roundToInt()
-        drawLine(if (on) color else p.card2, polar(c, r - 18, a + 1.5f), polar(c, r, a + 1.5f), 9f, StrokeCap.Round)
+        // lit segments brighten towards the tip
+        drawLine(if (on) lerp(color, Color.White, if (p.light) 0f else .55f * i / segs) else color.copy(alpha = .13f), polar(c, r - 22, a + 1.5f), polar(c, r, a + 1.5f), if (segs > 50) 7f else 9f, StrokeCap.Round)
     }
 }
 
@@ -183,9 +191,9 @@ private fun CockpitL(v: View, ctl: Ctl) {
                     TripStats(v, big = true)
                 }
                 Row(Modifier.height(120.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Column(Modifier.weight(1f).fillMaxHeight().card(p).padding(14.dp)) { Label(t.heading); Ltr { T("${v.hdg}°", 34.sp, font = n, weight = FontWeight.SemiBold) }; T(v.hdgName, 13.sp, p.mut) }
-                    Column(Modifier.weight(1f).fillMaxHeight().card(p).padding(14.dp)) { Label(t.qibla); T(v.qRel, 22.sp, GOLD, weight = FontWeight.Bold) }
-                    Column(Modifier.weight(1f).fillMaxHeight().card(p).padding(14.dp)) { Label(t.altitude); Ltr { T("${v.alt} ${t.m}", 30.sp, font = n, weight = FontWeight.SemiBold) }; T(v.gradeTxt, 13.sp, p.mut) }
+                    Column(Modifier.weight(1f).fillMaxHeight().card(p).padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.Center) { Label(t.heading); Ltr { T("${v.hdg}°", 34.sp, font = n, weight = FontWeight.SemiBold) }; T(v.hdgName, 13.sp, p.mut) }
+                    Column(Modifier.weight(1f).fillMaxHeight().card(p).padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.Center) { Label(t.qibla); T(v.qRel, 25.sp, GOLD, weight = FontWeight.Bold) }
+                    Column(Modifier.weight(1f).fillMaxHeight().card(p).padding(horizontal = 18.dp, vertical = 12.dp), verticalArrangement = Arrangement.Center) { Label(t.altitude); Ltr { T("${v.alt} ${t.m}", 30.sp, font = n, weight = FontWeight.SemiBold) }; T(v.gradeTxt, 13.sp, p.mut) }
                 }
             }
             Box(Modifier.width(330.dp).fillMaxHeight().card(p), contentAlignment = Alignment.Center) {
@@ -231,20 +239,9 @@ private fun CalmL(v: View, ctl: Ctl) {
                 Box(Modifier.weight(1f).fillMaxWidth().card(p, 26.dp)) {
                     TripStats(v, big = true)
                 }
-                MusicMini(ctl, Modifier.height(110.dp).fillMaxWidth().card(p, 26.dp))
+                RadioTile(ctl, Modifier.height(120.dp).fillMaxWidth().card(p, 26.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun MusicMini(ctl: Ctl, modifier: Modifier) {
-    val p = LocalPal.current; val t = LocalStr.current; val np = ctl.nowPlaying
-    Row(modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)).background(p.card2).tap { ctl.sheet = Sheet.MUSIC }, contentAlignment = Alignment.Center) { Icon(Ico.MUSIC, p.acc, 30.dp) }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) { T(np.title ?: t.nothing, 17.sp); T(np.artist ?: t.music, 13.sp, p.mut) }
-        MediaButtons(ctl, 46.dp)
     }
 }
 
@@ -278,18 +275,9 @@ private fun SplitL(v: View, ctl: Ctl) {
                         Column { T("${v.hdg}° ${v.hdgName}", 22.sp, font = n, weight = FontWeight.SemiBold); T("${t.qibla} ${v.qRel}", 13.sp, GOLD); T("${v.alt} ${t.m} · ${v.gradeTxt}", 13.sp, p.mut) }
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxHeight().card(p, 24.dp)) {
-                    Row(Modifier.align(Alignment.TopStart).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        listOf(Triple(Ico.CARPLAY, t.carplay, ctl.openCarplay)).forEach { (ic, lab, act) ->
-                            Row(Modifier.height(56.dp).clip(RoundedCornerShape(16.dp)).background(p.acc).tap(onClick = act).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(ic, p.onAcc, 24.dp, stroke = 2.2f); Spacer(Modifier.width(8.dp)); T(lab, 17.sp, p.onAcc, weight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                    Row(Modifier.align(Alignment.BottomStart).padding(16.dp).clip(RoundedCornerShape(16.dp)).background(p.card).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        T("${t.trip} · ${v.dist} ${t.km} · ${v.dur} · ${t.avg} ${v.avg} · ${t.top} ${v.vmax}", 16.sp)
-                    }
-                    Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).size(110.dp).clip(CircleShape).background(p.card).padding(8.dp)) { Canvas(Modifier.fillMaxSize()) { gBall(v, p.line, p.acc) } }
+                CompositionLocalDir {
+                    val near = nearFuel(v, ctl)
+                    listOf<@Composable () -> Unit>({ TripPage(v, ctl) }, { RadioPage(ctl) }, { NearPage(v, ctl, near) }).forEach { page -> Box(Modifier.weight(1f).fillMaxHeight().card(p, 24.dp).padding(12.dp)) { page() } }
                 }
             }
         }
@@ -298,44 +286,33 @@ private fun SplitL(v: View, ctl: Ctl) {
 
 // ================================================================ 5 · Classic (analog needles)
 internal fun DrawScope.dial(tm: TextMeasurer, p: Pal, font: FontFamily, maxV: Int, major: Int, minor: Int, value: Float, red: Int?) {
-    val c = center; val r = size.minDimension / 2
-    drawCircle(p.card, r, c); drawCircle(p.line, r - 1, c, style = Stroke(2f)); drawCircle(p.card2, r - 10, c, style = Stroke(6f))
-    if (red != null) {
-        val a1 = 135f + red.toFloat() / maxV * 270f
-        drawArc(RED.copy(alpha = .8f), a1, 405f - a1, false, Offset(c.x - (r - 14), c.y - (r - 14)), Size(2 * (r - 14), 2 * (r - 14)), style = Stroke(6f))
-    }
+    val c = center; val full = size.minDimension / 2; val r = full - 10
+    face(p, full - 4)
+    if (red != null) { val a1 = 135f + red.toFloat() / maxV * 270f; drawArc(RED, a1, 405f - a1, false, Offset(c.x - r + 4, c.y - r + 4), Size(2 * r - 8, 2 * r - 8), style = Stroke(4f)) }
     var k = 0
     while (k <= maxV) {
         val a = 135f + k.toFloat() / maxV * 270f; val big = k % major == 0
-        drawLine(if (big) p.txt else p.mut, polar(c, r - (if (big) 34 else 26), a), polar(c, r - 16, a), if (big) 3f else 1.5f)
-        if (big) label(tm, "$k", polar(c, r - 58, a), p.txt, 21f, font)
+        drawLine(p.txt.copy(alpha = if (big) .95f else .4f), polar(c, r - (if (big) 28 else 20), a), polar(c, r - 10, a), if (big) 3.2f else 1.6f)
+        if (big) label(tm, "$k", polar(c, r - 50, a), p.txt, 20f, font)
         k += minor
     }
-    val na = 135f + (value / maxV).coerceIn(0f, 1.02f) * 270f
-    rotate(na, c) {
-        val needle = Path().apply { moveTo(c.x - 20, c.y); lineTo(c.x, c.y - 6); lineTo(c.x + r - 26, c.y - 1.2f); lineTo(c.x + r - 26, c.y + 1.2f); lineTo(c.x, c.y + 6); close() }
-        drawPath(needle, p.acc)
+    drawCircle(Brush.radialGradient(listOf(p.acc.copy(alpha = .22f), Color.Transparent), c, r * .62f), r * .62f, c)
+    // needle: white blade with an accent spine, under a domed cap
+    rotate(135f + (value / maxV).coerceIn(0f, 1.02f) * 270f, c) {
+        drawPath(Path().apply { moveTo(c.x - 34, c.y - 5); lineTo(c.x + r - 24, c.y - 1.6f); lineTo(c.x + r - 24, c.y + 1.6f); lineTo(c.x - 34, c.y + 5); close() }, if (p.light) p.acc else Color.White)
+        drawLine(p.acc, Offset(c.x + r * .45f, c.y), Offset(c.x + r - 24, c.y), 3.4f)
     }
-    drawCircle(p.card2, 16f, c); drawCircle(p.acc, 16f, c, style = Stroke(3f))
+    drawCircle(Brush.verticalGradient(listOf(Color(0xFF8B9299), Color(0xFF16181A)), c.y - 24, c.y + 24), 24f, c); drawCircle(Color(0xFF0A0B0C), 18f, c); drawCircle(p.acc, 5f, c)
 }
 
 internal fun DrawScope.rose(tm: TextMeasurer, v: View, p: Pal, font: FontFamily) {
-    val c = center; val r = size.minDimension / 2
-    drawCircle(p.card, r, c); drawCircle(p.line, r - 1, c, style = Stroke(2f)); drawCircle(p.card2, r - 10, c, style = Stroke(6f))
-    rotate(-Live.heading, c) {
-        for (d in 0 until 360 step 10) {
-            val big = d % 30 == 0
-            drawLine(if (big) p.txt else p.mut, polar(c, r - (if (big) 40 else 32), d - 90f), polar(c, r - 18, d - 90f), if (big) 2.5f else 1.2f)
-        }
-        listOf(0 to "N", 90 to "E", 180 to "S", 270 to "W").forEach { (d, s) -> label(tm, s, polar(c, r - 70, d - 90f), if (d == 0) p.acc else p.txt, 28f, font) }
-        val qa = v.qibla.toFloat() - 90f
-        val qp = polar(c, r - 22, qa)
-        drawCircle(GOLD, 9f, qp)
-    }
-    val top = Path().apply { moveTo(c.x, c.y - r + 4); lineTo(c.x + 10, c.y - r + 22); lineTo(c.x - 10, c.y - r + 22); close() }
-    drawPath(top, p.acc)
-    val pl = Path().apply { moveTo(c.x, c.y - 50); lineTo(c.x + 18, c.y + 10); lineTo(c.x, c.y - 2); lineTo(c.x - 18, c.y + 10); close() }
-    drawPath(pl, p.acc)
+    val c = center; val full = size.minDimension / 2; val r = full - 10; val rot = -Live.heading - 90
+    face(p, full - 4)
+    for (d in 0 until 360 step 5) { val big = d % 30 == 0; drawLine(if (d == 0) RED else p.txt.copy(alpha = if (big) .95f else .35f), polar(c, r - (if (big) 28 else 18), d + rot), polar(c, r - 8, d + rot), if (big) 3f else 1.5f) }
+    v.t.rose.forEachIndexed { i, s -> label(tm, s, polar(c, r - 54, i * 90 + rot), if (i == 0) RED else p.txt, 27f, Fonts.text, FontWeight.Bold) }
+    val q = polar(c, r - 14, Live.qRel(v.qibla) - 90); drawCircle(Color.Black.copy(alpha = .5f), 14f, q); drawCircle(Color(0xFFFFD60A), 9.5f, q)
+    drawPath(Path().apply { moveTo(c.x, c.y - r + 26); lineTo(c.x + 11, c.y - r + 2); lineTo(c.x - 11, c.y - r + 2); close() }, p.acc)
+    hub(p, r * .5f, p.acc)
 }
 
 @Composable
@@ -346,7 +323,7 @@ private fun ClassicL(v: View, ctl: Ctl) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(430.dp), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) { dial(tm, p, n, 240, 20, 10, Live.speed, v.limit) }
-                    Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 74.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 58.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         T("${v.speed}", 46.sp, if (v.over) RED else p.txt, n, FontWeight.SemiBold, lh = 46.sp); T(t.kmh, 13.sp, p.mut)
                     }
                 }
@@ -363,14 +340,15 @@ private fun ClassicL(v: View, ctl: Ctl) {
                         Row(Modifier.fillMaxWidth().card(p, 18.dp).padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Label(t.gforce); Spacer(Modifier.weight(1f)); T("${v.f2(v.gTot)} G", 34.sp, font = n, weight = FontWeight.SemiBold)
                         }
-                        Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp)).border(1.dp, p.line, RoundedCornerShape(14.dp)).tap { ctl.resetTrip() }, contentAlignment = Alignment.Center) { T("${t.reset} · ${t.trip}", 14.sp) }
+                        Box(Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(p.card2).tap { ctl.resetTrip() }, contentAlignment = Alignment.Center) { T("${t.reset} · ${t.trip}", 14.sp) }
                     }
                 }
                 Box(Modifier.size(430.dp), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) { rose(tm, v, p, n) }
-                    Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 74.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        T("${v.hdg}°", 46.sp, font = n, weight = FontWeight.SemiBold, lh = 46.sp)
-                        CompositionLocalDir { T("${v.hdgName} · ${t.qibla} ${v.qRel}", 13.sp, GOLD) }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CompositionLocalDir { T(v.hdgName, 32.sp, weight = FontWeight.Bold) }
+                        T("${v.hdg}°", 24.sp, p.mut, n, FontWeight.SemiBold)
+                        CompositionLocalDir { T("${t.qibla} ${v.qRel}", 14.sp, p.mut) }
                     }
                 }
             }
@@ -417,15 +395,9 @@ private fun WidgetsL(v: View, ctl: Ctl) {
                     Column(Modifier.weight(1f)) { Label(l); T(x, 38.sp, weight = FontWeight.Medium); T(u, 14.sp, p.mut) }
                 }
             }
-            Column(tile.weight(1f).padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(p.card2).tap { ctl.sheet = Sheet.MUSIC }, contentAlignment = Alignment.Center) { Icon(Ico.MUSIC, p.acc, 26.dp) }
-                    Spacer(Modifier.width(12.dp)); Column { T(ctl.nowPlaying.title ?: t.nothing, 16.sp); T(ctl.nowPlaying.artist ?: t.music, 13.sp, p.mut) }
-                }
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { MediaButtons(ctl, 44.dp) }
-            }
+            RadioTile(ctl, tile.weight(1f))
         }
-        Dock(ctl, Modifier.fillMaxWidth().height(62.dp), row = true, r = 18.dp)
+        Dock(ctl, Modifier.fillMaxWidth().height(70.dp), row = true)
     }
 }
 
@@ -440,8 +412,8 @@ private fun RallyL(v: View, ctl: Ctl) {
                 for (i in 0 until segs) {
                     val h = 26f + i * (size.height - 26f) / segs
                     val kmh = i * 5
-                    val col = if (Live.speed >= kmh + 2.5f) (if (kmh >= v.limit) RED else if (kmh >= v.limit - 20) Color(0xFFF5C542) else p.acc) else p.card2
-                    drawRoundRect(col, Offset(i * (w + gap), size.height - h), Size(w, h), androidx.compose.ui.geometry.CornerRadius(3f))
+                    val col = if (Live.speed >= kmh + 2.5f) (if (kmh >= v.limit) RED else lerp(mix(p.acc, .6f), lerp(p.acc, Color.White, .75f), (kmh / Live.speed.coerceAtLeast(1f)).let { it * it * it })) else (if (kmh >= v.limit) RED.copy(alpha = .2f) else p.txt.copy(alpha = .09f))
+                    drawRoundRect(col, Offset(i * (w + gap), size.height - h), Size(w, h), androidx.compose.ui.geometry.CornerRadius(w / 2.6f))
                 }
             }
             Row(Modifier.fillMaxWidth()) { listOf(0, 40, 80, 120, 160, 200, 240).forEachIndexed { i, k -> T("$k", 12.sp, p.mut, n); if (i < 6) Spacer(Modifier.weight(1f)) } }
@@ -450,23 +422,23 @@ private fun RallyL(v: View, ctl: Ctl) {
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.width(300.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f).fillMaxWidth().card(p, 20.dp).tap { ctl.sheet = Sheet.ACCEL }.padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                    Label("${v.accLabel} ${t.kmh}"); Ltr { T(v.run0100 + " s", 40.sp, p.acc, n) }; T("${t.last} ${v.last0100} s", 14.sp, p.mut)
+                    Label("${v.accLabel} ${t.kmh}"); Ltr { T(v.run0100 + " s", 44.sp, p.acc, n, FontWeight.SemiBold) }; T("${t.last} ${v.last0100} s", 14.sp, p.mut)
                 }
                 Row(Modifier.weight(1f).fillMaxWidth().card(p, 20.dp).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Label(t.gforce); Ltr { T(v.f2(v.gTot), 30.sp, font = n) }; T("${t.long} ${v.f2(v.s.gLong)} · ${t.lat} ${v.f2(v.s.gLat)}", 12.sp, p.mut) }
+                    Column(Modifier.weight(1f)) { Label(t.gforce); Ltr { T(v.f2(v.gTot), 38.sp, font = n, weight = FontWeight.SemiBold) }; T("${t.long} ${v.f2(v.s.gLong)} · ${t.lat} ${v.f2(v.s.gLat)}", 12.sp, p.mut) }
                     Canvas(Modifier.size(90.dp)) { gBall(v, p.line, p.acc) }
                 }
             }
             Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                T("${v.speed}", 150.sp, if (v.over) RED else p.txt, n, lh = 150.sp)
+                T("${v.speed}", 176.sp, if (v.over) RED else p.txt, n, FontWeight.SemiBold, lh = 176.sp)
                 T("${t.kmh} · ${t.limit} ${v.limit} · ${t.odometer} ${v.odo}", 17.sp, p.mut)
             }
             Column(Modifier.width(300.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f).fillMaxWidth().card(p, 20.dp).padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                    T("${t.heading} · ${t.qibla} ${v.qRel}", 14.sp, GOLD); Ltr { T("${v.hdg}°", 36.sp, font = n) }; T(v.hdgName, 14.sp, p.mut)
+                    T("${t.heading} · ${t.qibla} ${v.qRel}", 14.sp, GOLD); Ltr { T("${v.hdg}°", 44.sp, font = n, weight = FontWeight.SemiBold) }; T(v.hdgName, 14.sp, p.mut)
                 }
                 Column(Modifier.weight(1f).fillMaxWidth().card(p, 20.dp).tap { ctl.resetTrip() }.padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                    Label("${t.trip} · ${t.reset}"); Row(verticalAlignment = Alignment.Bottom) { Ltr { T(v.dist, 32.sp, font = n) }; T("  ${t.km} · ${v.dur}", 14.sp, p.mut) }
+                    Label("${t.trip} · ${t.reset}"); Row(verticalAlignment = Alignment.Bottom) { Ltr { T(v.dist, 40.sp, font = n, weight = FontWeight.SemiBold) }; T("  ${t.km} · ${v.dur}", 14.sp, p.mut) }
                     T("${t.avg} ${v.avg} · ${t.top} ${v.vmax} · ${v.alt} ${t.m}", 14.sp, p.mut)
                 }
             }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- user.sqlite holds where the car has been: never copy it off the device -->
+<data-extraction-rules>
+    <cloud-backup><exclude domain="database" path="user.sqlite" /></cloud-backup>
+    <device-transfer><exclude domain="database" path="user.sqlite" /></device-transfer>
+</data-extraction-rules>

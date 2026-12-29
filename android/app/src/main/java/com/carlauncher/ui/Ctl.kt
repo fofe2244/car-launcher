@@ -30,9 +30,9 @@ object Live {
     fun qRel(qibla: Double): Float = (((qibla - heading) % 360 + 540) % 360 - 180).toFloat()
 }
 
-enum class Sheet { NONE, APPS, SETTINGS, MUSIC, PICK_CARPLAY, PICK_MAPS, ACCEL, OIL }
+enum class Sheet { NONE, APPS, SETTINGS, MUSIC, PICK_CARPLAY, PICK_MAPS, PICK_RADIO, ACCEL, OIL, HUB, MARK }
 
-data class NowPlaying(val title: String?, val artist: String?, val playing: Boolean, val position: Float)
+data class NowPlaying(val title: String?, val artist: String?, val playing: Boolean, val position: Float, val radio: com.carlauncher.core.Tuned? = null)
 
 /** UI-side controller: the actions the dashboards trigger, plus brightness + sheet state. */
 class Ctl(
@@ -48,6 +48,16 @@ class Ctl(
     val system: (String) -> Unit,             // "home", "write", "notif", "diag", "perm"
 ) {
     var sheet by mutableStateOf(Sheet.NONE)
+    var hubTab by mutableStateOf(0)               // trips, parked, nearby, my marks
+    var radios by mutableStateOf<List<AppEntry>>(emptyList())   // radio screens found on this unit (pkg holds package/activity)
+    var nearMosque by mutableStateOf(false)
+    var markSpot: MarkSpot? = null; private set
+    /** Freeze the position now, then let the user say what is here. */
+    fun openMark() {
+        val e = com.carlauncher.core.Core.engine
+        markSpot = e.here?.let { (la, lo) -> MarkSpot(la, lo, e.headingNow, e.limitNow, android.os.SystemClock.elapsedRealtime()) }
+        sheet = Sheet.MARK
+    }
     var level by mutableFloatStateOf(1f)          // brightness currently applied 0..1
     var autoPhase by mutableStateOf(Brightness.Phase.DAY)
     var overridePhaseStart by mutableStateOf(-1)  // manual slider pauses auto until the next phase

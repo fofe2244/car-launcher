@@ -23,6 +23,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -40,6 +41,7 @@ import com.carlauncher.diag.DiagActivity
 import com.carlauncher.ui.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -86,7 +88,7 @@ class MainActivity : ComponentActivity() {
             // Auto day/night: light background from sunrise to maghrib, the chosen (dark) background otherwise.
             val isDay = raw.day?.let { d -> val c = java.util.Calendar.getInstance().apply { timeInMillis = raw.now }; val m = c.get(java.util.Calendar.HOUR_OF_DAY) * 60 + c.get(java.util.Calendar.MINUTE); m >= d.sunrise && m < d.maghrib }
                 ?: (com.carlauncher.core.Clock.cal().get(java.util.Calendar.HOUR_OF_DAY) in 6..17)
-            val bgNow = if (!prefs.autoTheme || prefs.layout == com.carlauncher.ui.VICE) prefs.background else if (isDay) 4 else {
+            val bgNow = if (!prefs.autoTheme || prefs.layout == com.carlauncher.ui.VICE) prefs.background else if (prefs.layout == GLASS) (if (isDay) GLASS_DAY else GLASS_NIGHT) else if (isDay) 4 else {
                 val chosen = if (prefs.background >= 0) prefs.background else LAYOUTS[prefs.layout.coerceIn(0, LAYOUTS.lastIndex)].bg
                 if (chosen == 4) 0 else chosen
             }
@@ -103,11 +105,11 @@ class MainActivity : ComponentActivity() {
             }
             LaunchedEffect(com.carlauncher.core.Updater.state) {
                 if (com.carlauncher.core.Updater.state == com.carlauncher.core.Updater.St.AVAILABLE)
-                    android.widget.Toast.makeText(this@MainActivity, str.updState("AVAILABLE", com.carlauncher.core.Updater.newName, 0) + " · " + str.settings, android.widget.Toast.LENGTH_LONG).show()
+                    say(str.updState("AVAILABLE", com.carlauncher.core.Updater.newName, 0) + " · " + str.settings)
             }
             LaunchedEffect(ctl.sheet) { if (ctl.sheet == Sheet.APPS || ctl.sheet == Sheet.PICK_CARPLAY || ctl.sheet == Sheet.PICK_MAPS) apps = loadApps() }
             // Everything is laid out on a 1280-dp-wide canvas, then scaled to the real screen.
-            BoxWithConstraints(Modifier.fillMaxSize().background(pal.bg)) {
+            BoxWithConstraints(Modifier.fillMaxSize().backdrop(pal)) {
                 val d = LocalDensity.current
                 val scale = constraints.maxWidth / 1280f
                 CompositionLocalProvider(
@@ -116,14 +118,22 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val v = View(s, prefs, str)
                     Box(Modifier.fillMaxSize()) {
+                        // the living road and sky behind every theme, in its own colour; Ultra draws its own, Vice has its city
+                        if (prefs.liveRoad && prefs.layout != com.carlauncher.ui.GLASS && prefs.layout != com.carlauncher.ui.VICE) {
+                            com.carlauncher.ui.LiveRoad(v, ctl, Modifier.fillMaxSize(), car = false)
+                            Box(Modifier.fillMaxSize().background(if (pal.light) androidx.compose.ui.graphics.Color.White.copy(alpha = .35f) else androidx.compose.ui.graphics.Color.Black.copy(alpha = .30f)))
+                        }
                         Dashboard(prefs.layout, v, ctl)
-                        CameraBanner(v, Modifier.align(Alignment.TopCenter).padding(top = 74.dp))
                         SheetHost(ctl, apps, v)
+                        Banners(v, ctl, Modifier.align(Alignment.TopCenter).padding(top = 6.dp))
                     }
                 }
             }
         }
     }
+
+    /** Long press on the floating card (over CarPlay) lands here: mark the spot straight away. */
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); if (intent.getBooleanExtra("mark", false)) ctl.openMark() }
 
     // The engine lives in DriveService so speed, trip and Saher alerts keep going (with the floating warning) while CarPlay etc. is open.
     override fun onStart() { super.onStart(); com.carlauncher.core.Core.uiVisible = true; startDrive(); DriveService.start(this, refresh = true) }
@@ -169,8 +179,8 @@ class MainActivity : ComponentActivity() {
             val pkg = ri.activityInfo.packageName
             val icon = iconCache.getOrPut(pkg) {
                 runCatching {
-                    // rendered at the exact pixel size it is shown at (60 of 1280 units), so it is never rescaled
-                    val dr = ri.loadIcon(pm); val sz = Math.round(maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels) * 60 / 1280f).coerceAtLeast(48)
+                    // rendered at the exact pixel size it is shown at (76 of 1280 units), so it is never rescaled
+                    val dr = ri.loadIcon(pm); val sz = Math.round(maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels) * 76 / 1280f).coerceAtLeast(48)
                     val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
                     dr.setBounds(0, 0, sz, sz); dr.draw(Canvas(bmp)); bmp.asImageBitmap()
                 }.getOrNull()
@@ -201,11 +211,51 @@ class MainActivity : ComponentActivity() {
         ctl.sheet = Sheet.PICK_CARPLAY
     }
 
+    // ---------------------------------------------------------------- radio
+    private fun openRadio(pick: Boolean) {
+        val mine = prefs.radioCmp
+        if (!pick && mine != null && startRadio(mine)) return
+        lifecycleScope.launch {
+            val found = withContext(Dispatchers.IO) { runCatching { com.carlauncher.core.RadioApp.find(this@MainActivity) }.onFailure { android.util.Log.e("CarRadio", "find", it) }.getOrDefault(emptyList()).also { l -> android.util.Log.i("CarRadio", l.toString()) } }
+            if (!pick) for (f in found) if (startRadio(f.component)) { prefs.radioCmp = f.component; return@launch }
+            apps = loadApps()
+            ctl.radios = found.map { AppEntry(it.label, it.component, null) }
+            if (found.isEmpty()) say(Str(prefs.arabic).radioNone)
+            ctl.sheet = Sheet.PICK_RADIO
+        }
+    }
+    private fun startRadio(c: String) = if ('/' in c) com.carlauncher.core.RadioApp.open(this, c) else launch(c)
+    private fun exportRadio() {
+        val t = Str(prefs.arabic)
+        say(t.radioSaving)
+        lifecycleScope.launch {
+            val n = withContext(Dispatchers.IO) { runCatching { com.carlauncher.core.RadioApp.export(applicationContext) }.getOrNull() }
+            say(if (n == null) t.saveFailed else t.radioSaved(n))
+        }
+    }
+
     private fun openPhone() {
         runCatching { startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
+    /** A short message in the launcher's own capsule; Android's plain toast only when another app is in front. */
+    private fun say(text: String) {
+        val core = com.carlauncher.core.Core
+        if (!core.uiVisible) { android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show(); return }
+        val n = com.carlauncher.core.Notice(text, "", info = true); core.notice = n
+        window.decorView.postDelayed({ if (core.notice === n) core.notice = null }, 4000)
+    }
+
     private fun system(what: String) {
+        if (what.startsWith("toast:")) { say(what.drop(6)); return }
+        if (what == "radio" || what == "radiopick") { openRadio(what == "radiopick"); return }
+        if (what == "radioexport") { exportRadio(); return }
+        if (what.startsWith("radio:")) { what.drop(6).let { prefs.radioCmp = it; startRadio(it) }; return }
+        if (what.startsWith("geo:")) {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$what?q=${what.drop(4)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { say(Str(prefs.arabic).noMapApp) }
+            return
+        }
         runCatching {
             when (what) {
                 // Stop being the default home app, then ask Android for the home screen: it shows the launcher chooser,
@@ -225,8 +275,8 @@ class MainActivity : ComponentActivity() {
                 "update" -> com.carlauncher.core.Updater.install(this, com.carlauncher.core.Updater.DEFAULT_SERVER)
                 "sound" -> {
                     val t = Str(prefs.arabic)
-                    if (prefs.soundStyle == 4 && !alerts.canSpeak(prefs.arabic)) { alerts.ensureTts(); android.widget.Toast.makeText(this, t.noVoice, android.widget.Toast.LENGTH_LONG).show() }
-                    alerts.play(com.carlauncher.core.Alerts.Kind.CAMERA, prefs.soundStyle, t.sayCamera(400, 120), prefs.arabic)
+                    if (prefs.soundStyle == 4 && !alerts.canSpeak(prefs.arabic)) { alerts.ensureTts(); say(t.noVoice) }
+                    alerts.test(prefs.soundStyle, t.sayCamera(400, 120), prefs.arabic)
                 }
             }
         }
@@ -242,12 +292,30 @@ class MainActivity : ComponentActivity() {
         if (!ctl.notifAllowed) return
         val c = runCatching {
             val msm = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
-            msm.getActiveSessions(ComponentName(this, MediaListener::class.java)).firstOrNull()
+            msm.getActiveSessions(ComponentName(this, MediaListener::class.java)).let { l -> l.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: l.firstOrNull() }
         }.getOrNull()
         controller = c
         val md = c?.metadata
-        ctl.nowPlaying = NowPlaying(md?.getString(MediaMetadata.METADATA_KEY_TITLE), md?.getString(MediaMetadata.METADATA_KEY_ARTIST),
-            c?.playbackState?.state == PlaybackState.STATE_PLAYING, 0f)
+        val playing = c?.playbackState?.state == PlaybackState.STATE_PLAYING
+        // Radio: the frequency comes from the radio app's media session, or else its notification. Another app playing wins.
+        val rp = MediaListener.radioPkg()
+        val fm = if (rp == null) null else if (c?.packageName == rp) com.carlauncher.core.Stations.parse(listOf(MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_ARTIST, MediaMetadata.METADATA_KEY_ALBUM,
+            MediaMetadata.METADATA_KEY_DISPLAY_TITLE, MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE).mapNotNull { md?.getString(it) }.joinToString(" ")) ?: MediaListener.radioText?.let { com.carlauncher.core.Stations.parse(it) }
+            else if (!playing) MediaListener.radioText?.let { com.carlauncher.core.Stations.parse(it) } else null
+        if (fm != null) {
+            val s = engine.state.value; val tuned = com.carlauncher.core.Tuned(fm, com.carlauncher.core.Stations.at(fm, s.lat, s.lon))
+            val name = tuned.station?.name(prefs.arabic) ?: tuned.label
+            if (ctl.nowPlaying.radio != tuned) {   // a new station: show it at once, over the radio app too
+                if (prefs.layout != GLASS || ctl.sheet != Sheet.NONE || !com.carlauncher.core.Core.uiVisible) {
+                val n = com.carlauncher.core.Notice(name, if (tuned.station != null) tuned.label else Str(prefs.arabic).radio, tuned)
+                com.carlauncher.core.Core.notice = n
+                window.decorView.postDelayed({ if (com.carlauncher.core.Core.notice === n) com.carlauncher.core.Core.notice = null; DriveService.start(this, refresh = true) }, 6000)
+                DriveService.start(this, refresh = true) }
+            }
+            ctl.nowPlaying = NowPlaying(name, if (tuned.station != null) tuned.label else Str(prefs.arabic).radio, true, 0f, tuned)
+            return
+        }
+        ctl.nowPlaying = NowPlaying(md?.getString(MediaMetadata.METADATA_KEY_TITLE), md?.getString(MediaMetadata.METADATA_KEY_ARTIST), playing, 0f)
     }
 
     private fun media(cmd: String) {

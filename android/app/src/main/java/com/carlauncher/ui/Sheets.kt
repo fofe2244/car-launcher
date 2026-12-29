@@ -19,10 +19,15 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
@@ -34,27 +39,42 @@ data class AppEntry(val label: String, val pkg: String, val icon: ImageBitmap?)
 @Composable
 fun SheetHost(ctl: Ctl, apps: List<AppEntry>, v: View) {
     val p = LocalPal.current; val t = LocalStr.current
-    if (ctl.sheet == Sheet.NONE) return
+    if (ctl.sheet == Sheet.NONE) { choice = null; return }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).tap { ctl.sheet = Sheet.NONE }, contentAlignment = Alignment.Center) {
-        Column(Modifier.width(1000.dp).fillMaxHeight(0.86f).clip(RoundedCornerShape(28.dp)).background(p.card).border(1.dp, p.line, RoundedCornerShape(28.dp))
+        Column(Modifier.width(1000.dp).fillMaxHeight(0.86f).clip(RoundedCornerShape(38.dp)).background(p.card)
             .tap { }.padding(24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val title = when (ctl.sheet) { Sheet.APPS -> t.apps; Sheet.SETTINGS -> t.settings; Sheet.MUSIC -> t.music; Sheet.PICK_CARPLAY -> "${t.pickApp} · ${t.carplay}"; Sheet.PICK_MAPS -> "${t.pickApp} · ${t.maps}"; Sheet.ACCEL -> "${v.accLabel} ${t.kmh}"; Sheet.OIL -> t.maint; else -> "" }
-                T(title, 24.sp, weight = FontWeight.Bold)
+                val title = when (ctl.sheet) { Sheet.APPS -> t.apps; Sheet.SETTINGS -> t.settings; Sheet.MUSIC -> t.music; Sheet.PICK_CARPLAY -> "${t.pickApp} · ${t.carplay}"; Sheet.PICK_MAPS -> "${t.pickApp} · ${t.maps}"; Sheet.PICK_RADIO -> "${t.pickApp} · ${t.radio}"; Sheet.ACCEL -> "${v.accLabel} ${t.kmh}"; Sheet.OIL -> t.maint; Sheet.MARK -> t.markTitle; else -> "" }
+                if (ctl.sheet == Sheet.HUB) HubTabs(ctl) else T(title, 24.sp, weight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.size(48.dp).clip(CircleShape).background(p.card2).tap { ctl.sheet = Sheet.NONE }, contentAlignment = Alignment.Center) { Icon(Ico.CLOSE, p.txt, 22.dp, stroke = 2f) }
             }
             Spacer(Modifier.height(16.dp))
             when (ctl.sheet) {
-                Sheet.APPS -> AppsGrid(apps) { ctl.sheet = Sheet.NONE; ctl.launchPkg(it.pkg) }
+                Sheet.APPS -> { if (ctl.prefs.layout != GLASS && ctl.prefs.layout != 3) Tools(ctl); AppsGrid(apps) { ctl.sheet = Sheet.NONE; ctl.launchPkg(it.pkg) } }
                 Sheet.PICK_CARPLAY -> AppsGrid(apps) { ctl.prefs.setCarplayPackage(it.pkg); ctl.sheet = Sheet.NONE }
                 Sheet.PICK_MAPS -> AppsGrid(apps) { ctl.prefs.setMapsPackage(it.pkg); ctl.sheet = Sheet.NONE }
+                Sheet.PICK_RADIO -> AppsGrid(ctl.radios + apps) { ctl.sheet = Sheet.NONE; ctl.system("radio:${it.pkg}") }
                 Sheet.SETTINGS -> SettingsBody(ctl, v)
                 Sheet.MUSIC -> MusicBody(ctl)
                 Sheet.ACCEL -> AccelBody(ctl, v)
                 Sheet.OIL -> OilBody(ctl, v)
+                Sheet.HUB -> HubBody(ctl, v)
+                Sheet.MARK -> MarkBody(ctl)
                 else -> {}
             }
+        }
+    }
+    ChoiceList()
+}
+
+/** Radio, trips, nearby and marking: one row above the apps, so the dock keeps three buttons. */
+@Composable
+private fun Tools(ctl: Ctl) {
+    val p = LocalPal.current; val t = LocalStr.current
+    Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        listOf(Triple(Ico.RADIO, t.radio) { ctl.sheet = Sheet.NONE; ctl.system("radio") }, Triple(Ico.ROUTE, t.trips) { ctl.hubTab = 0; ctl.sheet = Sheet.HUB }, Triple(Ico.PIN, t.nearby) { ctl.hubTab = 2; ctl.sheet = Sheet.HUB }, Triple(Ico.PIN_ADD, t.markHere) { ctl.openMark() }).forEach { (i, l, f) ->
+            Row(Modifier.weight(1f).height(62.dp).clip(RoundedCornerShape(18.dp)).background(p.card2).tap(onClick = f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Icon(i, p.acc, 26.dp); Spacer(Modifier.width(10.dp)); T(l, 17.sp, weight = FontWeight.Bold) }
         }
     }
 }
@@ -64,58 +84,95 @@ private fun AppsGrid(apps: List<AppEntry>, onPick: (AppEntry) -> Unit) {
     val p = LocalPal.current
     LazyVerticalGrid(GridCells.Fixed(6), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(apps, key = { it.pkg }) { a ->
-            Column(Modifier.height(130.dp).clip(RoundedCornerShape(20.dp)).background(p.card2).tap { onPick(a) }.padding(10.dp),
+            Column(Modifier.height(134.dp).clip(RoundedCornerShape(26.dp)).tap { onPick(a) }.padding(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                if (a.icon != null) Image(a.icon, null, Modifier.size(60.dp))
-                else Box(Modifier.size(60.dp).clip(RoundedCornerShape(16.dp)).background(p.acc), contentAlignment = Alignment.Center) { T(a.label.removePrefix("ال").take(1), 26.sp, p.onAcc, weight = FontWeight.Bold) }
-                Spacer(Modifier.height(8.dp)); T(a.label, 14.sp)
+                if (a.icon != null) Image(a.icon, null, Modifier.size(76.dp))
+                else Box(Modifier.size(76.dp).clip(RoundedCornerShape(20.dp)).background(p.acc), contentAlignment = Alignment.Center) { T(a.label.removePrefix("ال").take(1), 26.sp, p.onAcc, weight = FontWeight.Bold) }
+                Spacer(Modifier.height(8.dp)); T(a.label, 15.sp, weight = FontWeight.Medium)
             }
         }
     }
 }
 
+private val LocalInGroup = compositionLocalOf { false }
+
+/** Several settings on one sheet of glass, separated by hairlines. */
 @Composable
-internal fun Row2(label: String, content: @Composable () -> Unit) {
+private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     val p = LocalPal.current
-    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(RoundedCornerShape(18.dp)).background(p.card2).padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        T(label, 16.sp); Spacer(Modifier.weight(1f)); content()
+    Column(Modifier.padding(bottom = 16.dp)) {
+        T(title, 15.sp, p.mut, weight = FontWeight.Medium, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp))
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(p.card2)) { CompositionLocalProvider(LocalInGroup provides true) { content() } }
     }
 }
 
+/** One setting: its name, and the control. Inside a [Group] it draws a hairline, alone it is its own card. */
+@Composable
+internal fun Row2(label: String, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    val p = LocalPal.current; val inside = LocalInGroup.current; val line = p.txt.copy(alpha = .09f)
+    Row((if (inside) Modifier.fillMaxWidth().drawBehind { drawLine(line, Offset(20.dp.toPx(), size.height), Offset(size.width - 20.dp.toPx(), size.height), 1.dp.toPx()) }
+        else Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(p.card2)).let { if (onClick != null) it.tap(onClick = onClick) else it }.heightIn(min = 72.dp).padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        T(label, 18.sp, weight = FontWeight.Medium, modifier = Modifier.weight(1f)); Spacer(Modifier.width(16.dp)); content()
+    }
+}
+
+/** A setting that opens something. */
+@Composable
+private fun NavRow(label: String, onClick: () -> Unit) { val p = LocalPal.current; val rtl = LocalStr.current.ar; Row2(label, onClick) { Icon(if (rtl) "M14.500 6l-6 6 6 6" else "M9.500 6l6 6-6 6", p.mut, 22.dp, stroke = 2.2f) } }
+
+/** The open choice list. Drawn by [SheetHost] inside our own canvas: a system popup would ignore its scale and bring back Android's buttons. */
+private class Choice(val options: List<String>, val current: String, val pick: (Int) -> Unit)
+private var choice by mutableStateOf<Choice?>(null)
+
+@Composable
+private fun ChoiceList() {
+    val c = choice ?: return; val p = LocalPal.current
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .55f)).tap { choice = null }, contentAlignment = Alignment.Center) {
+        val st = rememberLazyListState((c.options.indexOf(c.current) - 3).coerceAtLeast(0))
+        LazyColumn(Modifier.width(460.dp).heightIn(max = 560.dp).clip(RoundedCornerShape(34.dp)).background(if (p.light) Color.White else Color(0xFF2A2C31)), st, contentPadding = PaddingValues(vertical = 10.dp)) {
+            itemsIndexed(c.options) { i, o ->
+                val on = o == c.current
+                Row(Modifier.fillMaxWidth().height(66.dp).tap { choice = null; c.pick(i) }.padding(horizontal = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                    T(o, 20.sp, if (on) p.txt else p.txt.copy(alpha = .8f), weight = if (on) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.weight(1f)); if (on) Icon(Ico.CHECK, p.acc, 26.dp, stroke = 2.4f)
+                }
+            }
+        }
+    }
+}
+
+/** The chosen value with a chevron, no box: tapping opens the list. */
 @Composable
 private fun Drop(current: String, options: List<String>, onPick: (Int) -> Unit) {
     val p = LocalPal.current
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Row(Modifier.height(48.dp).widthIn(min = 220.dp).clip(RoundedCornerShape(12.dp)).background(p.line).tap { open = true }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            T(current, 16.sp, weight = FontWeight.Medium); Spacer(Modifier.weight(1f)); T("▾", 16.sp, p.mut)
-        }
-        DropdownMenu(open, { open = false }, Modifier.background(p.card2)) {
-            options.forEachIndexed { i, o -> DropdownMenuItem(text = { T(o, 17.sp) }, onClick = { open = false; onPick(i) }) }
-        }
+    Row(Modifier.height(52.dp).clip(CircleShape).tap { choice = Choice(options, current, onPick) }.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        T(current, 18.sp, p.mut, weight = FontWeight.Medium); Spacer(Modifier.width(10.dp)); Icon("M8 9.500l4-4 4 4M8 14.500l4 4 4-4", p.mut, 22.dp, stroke = 2f)
     }
 }
 
 @Composable
 internal fun Stepper(value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
     val p = LocalPal.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(p.line).tap(onClick = onMinus), contentAlignment = Alignment.Center) { T("−", 22.sp) }
-        Ltr { T(value, 20.sp, weight = FontWeight.Bold, modifier = Modifier.widthIn(min = 64.dp).padding(horizontal = 12.dp)) }
-        Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(p.line).tap(onClick = onPlus), contentAlignment = Alignment.Center) { T("+", 22.sp) }
-    }
+    Ltr { Row(Modifier.height(50.dp).clip(CircleShape).background(p.txt.copy(alpha = .1f)), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(60.dp, 50.dp).tap(onClick = onMinus), contentAlignment = Alignment.Center) { Icon("M6 12h12", p.txt, 22.dp, stroke = 2.4f) }
+        Box(Modifier.widthIn(min = 64.dp), contentAlignment = Alignment.Center) { T(value, 20.sp, font = Fonts.inter, weight = FontWeight.SemiBold) }
+        Box(Modifier.size(60.dp, 50.dp).tap(onClick = onPlus), contentAlignment = Alignment.Center) { Icon("M6 12h12M12 6v12", p.txt, 22.dp, stroke = 2.4f) }
+    } }
 }
 
 @Composable
-private fun Sw(on: Boolean, set: (Boolean) -> Unit) {
-    val p = LocalPal.current
-    Switch(on, set, colors = SwitchDefaults.colors(checkedTrackColor = p.acc, checkedThumbColor = Color.White, uncheckedTrackColor = p.line, uncheckedThumbColor = p.mut, uncheckedBorderColor = p.line))
+internal fun Sw(on: Boolean, set: (Boolean) -> Unit) {
+    val p = LocalPal.current; val f = androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(180), label = "sw"); val rtl = LocalStr.current.ar; val off = p.txt.copy(alpha = .16f)
+    Box(Modifier.size(64.dp, 38.dp).clip(CircleShape).tap { set(!on) }.drawBehind {
+        drawRect(androidx.compose.ui.graphics.lerp(off, p.acc, f.value)); val r = size.height / 2; val g = if (rtl) 1 - f.value else f.value
+        val c = Offset(r + (size.width - 2 * r) * g, r); drawCircle(Color.Black.copy(alpha = .18f), r - 2.dp.toPx(), c + Offset(0f, 1.5.dp.toPx())); drawCircle(Color.White, r - 3.dp.toPx(), c)
+    })
 }
 
+/** Quiet capsule: accent text on a breath of the same colour. */
 @Composable
 internal fun Btn(label: String, onClick: () -> Unit) {
     val p = LocalPal.current
-    Box(Modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).background(p.acc).tap(onClick = onClick).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) { T(label, 15.sp, p.onAcc, weight = FontWeight.Bold) }
+    Box(Modifier.height(50.dp).clip(CircleShape).background(p.acc.copy(alpha = .17f)).tap(onClick = onClick).padding(horizontal = 24.dp), contentAlignment = Alignment.Center) { T(label, 17.sp, if (p.light) lerp(p.acc, Color.Black, .35f) else p.acc, weight = FontWeight.Bold) }
 }
 
 @Composable
@@ -123,10 +180,12 @@ private fun SettingsBody(ctl: Ctl, v: View) {
     val p = LocalPal.current; val t = LocalStr.current; val pr = ctl.prefs
     val l = LAYOUTS[pr.layout]
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { BrightCard(ctl, Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.card2)) }
-        item { Row2(t.autoB) { Sw(pr.autoBright) { pr.setAutoBrightOn(it); ctl.overridePhaseStart = -1 } } }
-        item { Row2(t.layout) { Drop("${pr.layout + 1} · ${if (t.ar) l.ar else l.en}", LAYOUTS.mapIndexed { i, x -> "${i + 1} · ${if (t.ar) x.ar else x.en}" }) { pr.setLayoutIdx(it) } } }
-        item {
+        item { Group(t.gLook) {
+        run { BrightCard(ctl, Modifier.fillMaxWidth()) }
+        run { Row2(t.autoB) { Sw(pr.autoBright) { pr.setAutoBrightOn(it); ctl.overridePhaseStart = -1 } } }
+        run { Row2(t.layout) { Drop("${pr.layout + 1} · ${if (t.ar) l.ar else l.en}", LAYOUTS.mapIndexed { i, x -> "${i + 1} · ${if (t.ar) x.ar else x.en}" }) { pr.setLayoutIdx(it) } } }
+        if (pr.layout != VICE) { Row2(t.liveRoad) { Sw(pr.liveRoad) { pr.setLiveRoadOn(it) } } }
+        run {
             Row2(t.accent) {
                 val cur = if (pr.accent >= 0) pr.accent else l.accent
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -136,22 +195,57 @@ private fun SettingsBody(ctl: Ctl, v: View) {
                 }
             }
         }
-        item {
+        run {
             Row2(t.background) {
                 val cur = if (pr.background >= 0) pr.background else l.bg
                 Drop(if (t.ar) BGS[cur].ar else BGS[cur].en, BGS.map { if (t.ar) it.ar else it.en }) { pr.setBackgroundIdx(it) }
             }
         }
-        item { Row2(t.autoTheme) { Sw(pr.autoTheme) { pr.setAutoThemeOn(it) } } }
-        item { Row2(t.language) { LangToggle(ctl) } }
-        item {
+        run { Row2(t.autoTheme) { Sw(pr.autoTheme) { pr.setAutoThemeOn(it) } } }
+        run { Row2(t.language) { LangToggle(ctl) } }
+        run {
             Row2(t.fontSize) {
                 val steps = listOf(0.9f, 1f, 1.12f, 1.25f, 1.4f)
                 val cur = steps.indices.minByOrNull { kotlin.math.abs(steps[it] - pr.fontScale) } ?: 1
                 Drop(t.fontSizes[cur], t.fontSizes) { pr.setFontScaleV(steps[it]) }
             }
         }
-        item {
+        } }
+        item { Group(t.gAlerts) {
+        run { Row2(t.margin) { Stepper("+${pr.margin}", { pr.setMarginKmh(pr.margin - 5) }, { pr.setMarginKmh(pr.margin + 5) }) } }
+        run { Row2(t.fallback) { Stepper("${pr.fallbackLimit}", { pr.setFallbackKmh(pr.fallbackLimit - 10) }, { pr.setFallbackKmh(pr.fallbackLimit + 10) }) } }
+        run { Row2(t.cams) { Sw(pr.cameraAlerts) { pr.setCameraAlertsOn(it) } } }
+        run {
+            Row2(t.sound) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Btn(t.test) { ctl.system("sound") }
+                    Drop(t.sounds[pr.soundStyle.coerceIn(0, 4)], t.sounds) { pr.setSoundStyleIdx(it); ctl.system("sound") }
+                }
+            }
+        }
+        run { Row2(t.camSound) { Sw(pr.camSound) { pr.setCamSoundOn(it) } } }
+        run { Row2(t.overSound) { Sw(pr.overSound) { pr.setOverSoundOn(it) } } }
+        run {
+            Row2(t.prayerAlert) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val mins = listOf(5, 10, 15, 20, 30)
+                    if (pr.prayerAlert) Drop(t.beforeTxt(pr.prayerBefore), mins.map { t.beforeTxt(it) }) { pr.setPrayerBeforeMin(mins[it]) }
+                    Sw(pr.prayerAlert) { pr.setPrayerAlertOn(it) }
+                }
+            }
+        }
+        run {
+            Row2(t.overlay) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (pr.overlayOn && !ctl.overlayAllowed) Btn(t.allowOverlay) { ctl.system("overlay") }
+                    Sw(pr.overlayOn) { pr.setOverlayOnV(it); if (it && !ctl.overlayAllowed) ctl.system("overlay") }
+                }
+            }
+        }
+        if (pr.overlayOn) { Row2(t.overlayAlways) { Sw(pr.overlayAlways) { pr.setOverlayAlwaysV(it) } } }
+        } }
+        item { Group(t.gCar) {
+        run {
             // Car odometer: the user types the real reading once; GPS distance keeps adding to it.
             var editing by remember { mutableStateOf(false) }
             var text by remember { mutableStateOf("") }
@@ -164,14 +258,15 @@ private fun SettingsBody(ctl: Ctl, v: View) {
                         BasicTextField(text, { n -> text = n.filter { it.isDigit() }.take(7) }, singleLine = true,
                             textStyle = TextStyle(color = p.txt, fontSize = 24.sp, fontWeight = FontWeight.Bold), cursorBrush = SolidColor(p.acc),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.width(170.dp).clip(RoundedCornerShape(12.dp)).background(p.card).border(2.dp, p.acc, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 8.dp))
+                            modifier = Modifier.width(170.dp).clip(RoundedCornerShape(12.dp)).background(p.line).padding(horizontal = 14.dp, vertical = 8.dp))
                     }
                     Btn(t.save) { text.toLongOrNull()?.let { com.carlauncher.core.Core.engine.setOdo(it.toDouble()) }; editing = false }
                     Btn(t.cancel) { editing = false }
                 }
             }
         }
-        item {
+        run { Row2(t.maint) { Btn(if (v.maintDue.isNotEmpty()) "${t.maintDueT}: ${v.maintDue.size}" else if (v.oilLeft != null) "${t.oil} · ${t.oilLeftTxt(v.oilLeft)}" else t.edit) { ctl.sheet = Sheet.OIL } } }
+        run {
             Row2(t.autoRec) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (ctl.bgAllowed && ctl.battAllowed) T(t.autoRecOn, 16.sp, p.acc, weight = FontWeight.Bold)
@@ -179,37 +274,11 @@ private fun SettingsBody(ctl: Ctl, v: View) {
                 }
             }
         }
-        item { Row2(t.maint) { Btn(if (v.maintDue.isNotEmpty()) "${t.maintDueT}: ${v.maintDue.size}" else if (v.oilLeft != null) "${t.oil} · ${t.oilLeftTxt(v.oilLeft)}" else t.edit) { ctl.sheet = Sheet.OIL } } }
-        item { Row2(t.margin) { Stepper("+${pr.margin}", { pr.setMarginKmh(pr.margin - 5) }, { pr.setMarginKmh(pr.margin + 5) }) } }
-        item { Row2(t.fallback) { Stepper("${pr.fallbackLimit}", { pr.setFallbackKmh(pr.fallbackLimit - 10) }, { pr.setFallbackKmh(pr.fallbackLimit + 10) }) } }
-        item { Row2(t.cams) { Sw(pr.cameraAlerts) { pr.setCameraAlertsOn(it) } } }
-        item {
-            Row2(t.sound) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Btn(t.test) { ctl.system("sound") }
-                    Drop(t.sounds[pr.soundStyle.coerceIn(0, 4)], t.sounds) { pr.setSoundStyleIdx(it); ctl.system("sound") }
-                }
-            }
-        }
-        item {
-            Row2(t.overlay) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (pr.overlayOn && !ctl.overlayAllowed) Btn(t.allowOverlay) { ctl.system("overlay") }
-                    Sw(pr.overlayOn) { pr.setOverlayOnV(it); if (it && !ctl.overlayAllowed) ctl.system("overlay") }
-                }
-            }
-        }
-        if (pr.overlayOn) item { Row2(t.overlayAlways) { Sw(pr.overlayAlways) { pr.setOverlayAlwaysV(it) } } }
-        item { Row2(t.camSound) { Sw(pr.camSound) { pr.setCamSoundOn(it) } } }
-        item { Row2(t.overSound) { Sw(pr.overSound) { pr.setOverSoundOn(it) } } }
-        item { Row2(t.simMode) { Sw(pr.simulate) { pr.setSimulateOn(it) } } }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { Btn(t.defLauncher) { ctl.system("home") }; Btn(t.stockLauncher) { ctl.system("stock") } }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) { Btn(t.sysBright) { ctl.system("write") }; Btn(t.notifAccess) { ctl.system("notif") }; Btn(t.diag) { ctl.system("diag") } }
-            }
-        }
-        item {
+        run { Row2(t.tripLog) { Sw(pr.tripLog) { pr.setTripLogOn(it) } } }
+        run { Row2(t.radio) { Btn(t.pickRadio) { ctl.system("radiopick") } } }
+        } }
+        item { Group(t.gSystem) {
+        run {
             val ctx = androidx.compose.ui.platform.LocalContext.current
             val U = com.carlauncher.core.Updater
             val st = U.state
@@ -221,6 +290,10 @@ private fun SettingsBody(ctl: Ctl, v: View) {
                 }
             }
         }
+        NavRow(t.defLauncher) { ctl.system("home") }; NavRow(t.stockLauncher) { ctl.system("stock") }; NavRow(t.sysBright) { ctl.system("write") }; NavRow(t.notifAccess) { ctl.system("notif") }; NavRow(t.diag) { ctl.system("diag") }
+        run { Row2(t.radioData) { Btn(t.radioSave) { ctl.system("radioexport") } } }
+        run { Row2(t.simMode) { Sw(pr.simulate) { pr.setSimulateOn(it) } } }
+        } }
         item { T("${t.longPress} (${t.maps} / ${t.carplay}) · ${t.osm}", 13.sp, p.mut) }
     }
 }
@@ -229,9 +302,10 @@ private fun SettingsBody(ctl: Ctl, v: View) {
 private fun MusicBody(ctl: Ctl) {
     val p = LocalPal.current; val t = LocalStr.current; val np = ctl.nowPlaying
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(150.dp).clip(RoundedCornerShape(32.dp)).background(p.card2), contentAlignment = Alignment.Center) { Icon(Ico.MUSIC, p.acc, 70.dp) }
+        Box(Modifier.size(210.dp).clip(RoundedCornerShape(40.dp)).background(p.card2), contentAlignment = Alignment.Center) { MediaArt(ctl) { Icon(Ico.MUSIC, p.acc, 70.dp) } }
         Spacer(Modifier.height(18.dp)); T(np.title ?: t.nothing, 26.sp, weight = FontWeight.Bold); T(np.artist ?: "", 16.sp, p.mut)
-        Spacer(Modifier.height(24.dp)); MediaButtons(ctl, 72.dp)
+        Spacer(Modifier.height(20.dp)); MediaButtons(ctl, 72.dp)
+        Spacer(Modifier.height(18.dp)); Btn(t.openRadio) { ctl.sheet = Sheet.NONE; ctl.system("radio") }
         if (!ctl.notifAllowed) { Spacer(Modifier.height(24.dp)); Btn(t.notifAccess) { ctl.system("notif") } }
     }
 }
@@ -281,7 +355,7 @@ private fun AccelBody(ctl: Ctl, v: View) {
             Box(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(18.dp)).background(p.acc).tap { ctl.arm0100() }, contentAlignment = Alignment.Center) {
                 T(t.newRun, 22.sp, p.onAcc, weight = FontWeight.Bold)
             }
-            Box(Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(18.dp)).border(1.dp, p.line, RoundedCornerShape(18.dp)).tap { ctl.reset0100() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).background(p.card2).tap { ctl.reset0100() }, contentAlignment = Alignment.Center) {
                 T(t.reset, 18.sp)
             }
             T(t.safety, 13.sp, p.mut)

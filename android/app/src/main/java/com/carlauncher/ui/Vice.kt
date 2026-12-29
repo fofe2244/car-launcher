@@ -143,8 +143,8 @@ private fun Hud(text: String, size: TextUnit, brush: Brush? = null, color: Color
     val sh = Shadow(Color(0xCC12061F), Offset(0f, 3f), 6f)
     val base = if (brush != null) TextStyle(brush = brush) else TextStyle(color = color)
     val ar = hasArabic(text)
-    val shown = remember(text) { if (ar) arabicText(text, Fonts.orbit) else androidx.compose.ui.text.AnnotatedString(text) }
-    androidx.compose.material3.Text(shown, modifier, style = base.copy(textDirection = if (ar) androidx.compose.ui.text.style.TextDirection.Rtl else androidx.compose.ui.text.style.TextDirection.Ltr, fontSize = size, lineHeight = size, fontFamily = Fonts.orbit, fontWeight = FontWeight.SemiBold, fontStyle = FontStyle.Italic, shadow = sh), maxLines = 1, softWrap = false)
+    val shown = remember(text) { if (ar) arabicText(text, Fonts.vice, MEASURE.matches(text)) else androidx.compose.ui.text.AnnotatedString(text) }
+    androidx.compose.material3.Text(shown, modifier, style = base.copy(textDirection = if (ar) androidx.compose.ui.text.style.TextDirection.Rtl else androidx.compose.ui.text.style.TextDirection.Ltr, fontSize = size, lineHeight = size, fontFamily = Fonts.vice, fontWeight = FontWeight.SemiBold, fontStyle = FontStyle.Italic, shadow = sh), maxLines = 1, softWrap = false)
 }
 
 /** Wanted level: one star when the over-speed alert starts, one more for every further 10 km/h. */
@@ -189,7 +189,7 @@ private fun DrawScope.gauge(tm: TextMeasurer, v: View, p: Pal) {
     for (k in 0..240 step 10) {
         val a = 135f + k / 240f * 270f; val big = k % 40 == 0
         drawLine(Color.White.copy(alpha = if (big) .9f else .35f), polar(c, r - w / 2 - (if (big) 18 else 10), a), polar(c, r - w / 2 - 5, a), if (big) 3f else 1.5f)
-        if (big) label(tm, "$k", polar(c, r - w / 2 - 38, a), Color(0xFFE6D3F2), 17f, Fonts.orbit)
+        if (big) label(tm, "$k", polar(c, r - w / 2 - 38, a), Color(0xFFE6D3F2), 17f, Fonts.vice)
     }
     val la = 135f + (v.limit / 240f).coerceIn(0f, 1f) * 270f
     drawLine(Color.White, polar(c, r - w / 2 - 4, la), polar(c, r + w / 2 + 6, la), 9f, StrokeCap.Round)
@@ -238,7 +238,7 @@ internal fun ViceL(v: View, ctl: Ctl) {
         val n = stars(v)
         if (n > 0) PoliceLights()
         CompositionLocalProvider(LocalPal provides p) {
-            Frame(v, ctl, Fonts.orbit, dockH = 72.dp, dockRow = true) {
+            Frame(v, ctl, Fonts.vice, dockH = 72.dp, dockRow = true) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     // radar + where the car points
                     Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
@@ -254,9 +254,9 @@ internal fun ViceL(v: View, ctl: Ctl) {
                             Ltr { Canvas(Modifier.size(446.dp)) { gauge(tm, v, p) } }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Ltr { Hud("${v.speed}", 150.sp, brush = if (v.over) null else Brush.verticalGradient(listOf(Color.White, Color(0xFFFFD0E4))), color = Color(0xFFFF6B70)) }
-                                T(t.kmh, 17.sp, p.mut)
+                                T(t.kmh, 17.sp, p.mut, modifier = Modifier.offset(y = (-10).dp))
                             }
-                            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp)) { LimitSign(v.limit, v.over, 66.dp, Fonts.orbit) }
+                            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp)) { LimitSign(v.limit, v.over, 66.dp, Fonts.vice) }
                         }
                     }
                     // wanted level, trip, radio
@@ -272,12 +272,7 @@ internal fun ViceL(v: View, ctl: Ctl) {
                                 listOf(t.duration to v.dur, t.avg to v.avg, t.top to v.vmax).forEach { (l, x) -> Column(Modifier.weight(1f)) { T(l, 13.sp, p.mut); Spacer(Modifier.height(4.dp)); Ltr { Hud(x, 26.sp) } } }
                             }
                         }
-                        Row(Modifier.fillMaxWidth().height(116.dp).card(p, 18.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(56.dp).clip(CircleShape).background(warm).tap { ctl.sheet = Sheet.MUSIC }, contentAlignment = Alignment.Center) { Icon(Ico.MUSIC, Color(0xFF14061F), 28.dp, stroke = 2.2f) }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) { T(ctl.nowPlaying.title ?: t.nothing, 16.sp, weight = FontWeight.Bold); T(ctl.nowPlaying.artist ?: t.radio, 13.sp, p.mut) }
-                            MediaButtons(ctl, 42.dp)
-                        }
+                        RadioTile(ctl, Modifier.fillMaxWidth().height(116.dp).card(p, 18.dp))
                     }
                 }
             }

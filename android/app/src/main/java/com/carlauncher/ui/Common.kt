@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
@@ -34,7 +35,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -57,6 +60,21 @@ object Ico {
     const val PAUSE = "M7 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM15 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"
     const val NEXT = "M5 5l10 7-10 7zM17 5h2v14h-2z"
     const val PREV = "M19 5L9 12l10 7zM5 5h2v14H5z"
+    const val CHEVD = "M6 9.500l6 6 6-6"
+    const val CHECK = "M5 12.500l4.700 4.700L19 7.500"
+    const val ROAD = "M8.500 3L4 21M15.500 3L20 21M12 4v3M12 10.500v3M12 17v3"
+    const val CLOCK = "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3.500 2"
+    const val GAUGE = "M4.500 18a9 9 0 1 1 15 0M12 14l4-5"
+    const val STAR = "M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900 6.800 19.700l1-5.900L3.500 9.700l5.900-.8z"
+    const val FUEL = "M5 21V5a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v16M3.500 21h12M7.500 6.500h4v4h-4zM14 12h1.500a1.500 1.500 0 0 1 1.500 1.500V16a1.500 1.500 0 0 0 3 0V9l-3-3"
+    const val REDO = "M20 11A8 8 0 1 0 18 17.500M20 5v6h-6"
+    const val RADIO = "M4 9h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM6 9l11-6M5.500 14.500a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0-5 0M14 13h4M14 16.500h4"
+    const val ROUTE = "M4 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0M16 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M8 19h8.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H16"
+    const val PIN = "M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21zM9.500 9.500a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0-5 0"
+    const val PIN_ADD = "M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21zM12 6.500v6M9 9.500h6"
+    const val TRASH = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"
+    const val TIMER = "M4 14a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 14l3-4M9 2h6M12 2v4"
+    const val BUMP = "M2 18h20M4 18c2.500 0 3-7 8-7s5.500 7 8 7M12 3v4M10 5.500l2 2 2-2"
     private val cache = HashMap<String, Path>()
     fun path(d: String): Path = cache.getOrPut(d) { PathParser().parsePathString(d).toPath() }
 }
@@ -74,7 +92,15 @@ fun Icon(d: String, color: Color, size: Dp = 24.dp, fill: Boolean = false, strok
 
 // ---------------------------------------------------------------- basics
 fun Modifier.card(p: Pal, r: Dp = 22.dp, color: Color = p.card) =
-    this.clip(RoundedCornerShape(r)).background(color).border(1.dp, p.line, RoundedCornerShape(r))
+    this.clip(RoundedCornerShape(r + 6.dp)).background(if (color != p.card || color.alpha < 1f) SolidColor(color) else if (p.light) SolidColor(Color.White.copy(alpha = .86f))
+        else Brush.verticalGradient(listOf(lerp(p.card, Color.White, .055f).copy(alpha = .96f), p.card.copy(alpha = .92f))))
+
+/** Page background: the theme's colour falling to near-black with its accent glowing up from below the dock. */
+fun Modifier.backdrop(p: Pal) = drawWithCache {
+    val base = Brush.verticalGradient(if (p.light) listOf(lerp(p.bg, Color.White, .75f), p.bg) else listOf(lerp(p.bg, Color.Black, .55f), p.bg))
+    val glow = Brush.radialGradient(listOf(p.acc.copy(alpha = if (p.light) .16f else .20f), Color.Transparent), Offset(size.width / 2, size.height * 1.1f), size.width * .62f)
+    onDrawBehind { drawRect(base); drawRect(glow) }
+}
 
 /** Instant press feedback (scale + dim) without ripple cost. */
 @Composable
@@ -88,10 +114,12 @@ fun Modifier.tap(onLong: (() -> Unit)? = null, onClick: () -> Unit): Modifier {
 }
 
 @Composable
-fun T(text: String, size: TextUnit, color: Color = LocalPal.current.txt, font: FontFamily = Fonts.text,
+fun T(text: String, asked: TextUnit, color: Color = LocalPal.current.txt, font: FontFamily = Fonts.text,
       weight: FontWeight = FontWeight.Normal, modifier: Modifier = Modifier, lh: TextUnit = TextUnit.Unspecified) {
+    // Read at arm's length from a moving car: small print is lifted (12 → 15, 14 → 16.4), unless the user already chose larger text.
+    val size = if (asked.value < 18f && LocalDensity.current.fontScale < 1.15f) (asked.value * .7f + 6.6f).coerceAtMost(18f).sp else asked
     val ar = hasArabic(text)
-    val shown = remember(text, font) { if (ar) arabicText(text, font) else AnnotatedString(text) }
+    val shown = remember(text, font, Fonts.modern, asked) { if (ar) arabicText(text, font, asked.value >= 20f && MEASURE.matches(text), if (asked.value < 28f) .8f else .66f) else AnnotatedString(text) }
     // Tajawal's own line box is too tight for Arabic marks and descenders: give every line room so rows never touch.
     val line = if (lh != TextUnit.Unspecified) lh else if (font == Fonts.text) size * 1.4f else TextUnit.Unspecified
     Text(shown, modifier, style = TextStyle(color = color, fontSize = size, fontFamily = font, fontWeight = weight, lineHeight = line, lineHeightStyle = CENTER_LINE,
@@ -99,6 +127,7 @@ fun T(text: String, size: TextUnit, color: Color = LocalPal.current.txt, font: F
 }
 
 private val CENTER_LINE = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+internal val MEASURE = Regex("[\\d.,:°-]+ [\\u0600-\\u06FF/ ]+")
 private val NUMBER = Regex("[+\\-]?\\d[\\d.,:]*(?:–\\d+)?[°%]?")
 private val ARABIC = Regex("[\\u0600-\\u06FF][\\u0600-\\u06FF/ ]*")
 fun hasArabic(s: String) = s.any { it in '\u0600'..'\u06FF' }
@@ -107,10 +136,12 @@ fun hasArabic(s: String) = s.any { it in '\u0600'..'\u06FF' }
  * Arabic copy with numbers in it. Each number is isolated so its sign, ° or % stays on the correct side ("68°", never "°68"),
  * and Arabic words always use Tajawal: the number fonts have no Arabic and would fall back to the system's.
  */
-fun arabicText(s: String, font: FontFamily): AnnotatedString = buildAnnotatedString {
+fun arabicText(s: String, font: FontFamily, measure: Boolean = false, scale: Float = .66f): AnnotatedString = buildAnnotatedString {
     val iso = NUMBER.replace(s) { "\u2066${it.value}\u2069" }
     append(iso)
-    if (font != Fonts.text) ARABIC.findAll(iso).forEach { addStyle(SpanStyle(fontFamily = Fonts.text, fontStyle = FontStyle.Normal, fontWeight = FontWeight.Medium), it.range.first, it.range.last + 1) }
+    // in "612 م" the figure leads: Arabic letters look bigger than digits of the same size
+    if (measure) ARABIC.findAll(iso).forEach { addStyle(SpanStyle(fontFamily = Fonts.text, fontStyle = FontStyle.Normal, fontWeight = FontWeight.Medium, fontSize = scale.em), it.range.first, it.range.last + 1) }
+    else if (font != Fonts.text) ARABIC.findAll(iso).forEach { addStyle(SpanStyle(fontFamily = Fonts.text, fontStyle = FontStyle.Normal, fontWeight = FontWeight.Medium), it.range.first, it.range.last + 1) }
 }
 
 /** Numbers never mirror: wrap gauges and digits in LTR. */
@@ -121,32 +152,18 @@ fun Ltr(content: @Composable () -> Unit) = CompositionLocalProvider(LocalLayoutD
 @Composable
 fun TopBar(v: View, ctl: Ctl, num: FontFamily) {
     val p = LocalPal.current; val t = LocalStr.current
-    Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Ltr { Row(verticalAlignment = Alignment.Bottom) { T(v.clock, 38.sp, font = num, weight = FontWeight.SemiBold, lh = 38.sp); Spacer(Modifier.width(4.dp)); T(v.ampm, 15.sp, p.mut, modifier = Modifier.padding(bottom = 4.dp)) } }
-            Spacer(Modifier.width(14.dp))
-            Box(Modifier.width(1.dp).height(34.dp).background(p.line))
-            Spacer(Modifier.width(14.dp))
-            Column { T(v.date, 15.sp); T(v.hijri, 13.sp, p.mut) }
-        }
+    Row(Modifier.fillMaxWidth().height(50.dp), verticalAlignment = Alignment.CenterVertically) {
+        Ltr { Row(verticalAlignment = Alignment.Bottom) { T(v.clock, 32.sp, font = Fonts.inter, weight = FontWeight.SemiBold, lh = 38.sp); Spacer(Modifier.width(5.dp)); T(v.ampm, 14.sp, p.mut, modifier = Modifier.padding(bottom = 4.dp)) } }
+        Spacer(Modifier.width(18.dp)); T(v.date, 16.sp, weight = FontWeight.Medium); T("   ${v.hijri}", 15.sp, p.mut)
         Spacer(Modifier.weight(1f))
-        Row(Modifier.clip(RoundedCornerShape(99.dp)).background(p.card).border(1.dp, p.line, RoundedCornerShape(99.dp)).padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(Ico.MOON, p.acc, 16.dp); Spacer(Modifier.width(8.dp))
-            T(v.prName, 15.sp); Spacer(Modifier.width(6.dp)); T(v.prTime, 15.sp, weight = FontWeight.Bold)
-            T("  ·  ${t.inW} ${v.prIn}", 13.sp, p.mut)
+        if (v.s.simulated) { T(t.sim, 12.sp, p.onAcc, weight = FontWeight.Bold, modifier = Modifier.clip(CircleShape).background(p.acc).padding(horizontal = 10.dp, vertical = 2.dp)); Spacer(Modifier.width(16.dp)) }
+        Icon(Ico.MOON, p.acc, 18.dp, stroke = 2f); Spacer(Modifier.width(7.dp)); T("${v.prName} ${v.prTime}", 16.sp, weight = FontWeight.Medium)
+        Spacer(Modifier.width(10.dp)); AccelChip(ctl, v.accLabel)
+        Row(Modifier.height(50.dp).tap { ctl.sheet = Sheet.OIL }.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (v.maintDue.isNotEmpty()) { Box(Modifier.size(9.dp).clip(CircleShape).background(Color(0xFFFF9F0A))); Spacer(Modifier.width(8.dp)) }
+            T("${v.odo} ${t.km}", 16.sp, weight = FontWeight.Medium)
         }
-        Spacer(Modifier.weight(1f))
-        if (v.s.simulated) { T(t.sim, 12.sp, p.onAcc, weight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(p.acc).padding(horizontal = 8.dp, vertical = 2.dp)); Spacer(Modifier.width(10.dp)) }
-        AccelChip(ctl, v.accLabel)
-        Spacer(Modifier.width(12.dp))
-        Box(Modifier.size(8.dp).clip(CircleShape).background(if (v.s.hasFix) Color(0xFF2FD9A0) else Color(0xFFE5484D)))
-        Spacer(Modifier.width(6.dp)); T(v.satsTxt, 13.sp, p.mut); Spacer(Modifier.width(12.dp))
-        val oilWarn = v.maintDue.isNotEmpty()
-        Ltr { T((if (oilWarn) "🛢 " else "") + "${v.odo} ${t.km}", 14.sp, if (oilWarn) Color(0xFF111111) else p.txt, weight = FontWeight.Bold,
-            modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(if (oilWarn) Color(0xFFFFB020) else p.card).border(1.dp, p.line, RoundedCornerShape(99.dp)).tap { ctl.sheet = Sheet.OIL }.padding(horizontal = 12.dp, vertical = 8.dp)) }
-        Spacer(Modifier.width(12.dp))
-        LangToggle(ctl)
+        Spacer(Modifier.width(8.dp)); Box(Modifier.size(9.dp).clip(CircleShape).background(if (v.s.hasFix) Color(0xFF30D158) else Color(0xFFFF453A)))
     }
 }
 
@@ -154,16 +171,15 @@ fun TopBar(v: View, ctl: Ctl, num: FontFamily) {
 @Composable
 fun AccelChip(ctl: Ctl, label: String) {
     val p = LocalPal.current
-    Row(Modifier.height(40.dp).clip(RoundedCornerShape(99.dp)).background(p.card).border(1.dp, p.acc.copy(alpha = .6f), RoundedCornerShape(99.dp)).tap { ctl.sheet = Sheet.ACCEL }.padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon("M13 2L4 14h7l-1 8 9-12h-7z", p.acc, 18.dp, stroke = 2f); Spacer(Modifier.width(6.dp)); Ltr { T(label, 15.sp, weight = FontWeight.Bold) }
+    Row(Modifier.height(50.dp).tap { ctl.sheet = Sheet.ACCEL }.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon("M13 2L4 14h7l-1 8 9-12h-7z", p.acc, 18.dp, stroke = 2f); Spacer(Modifier.width(6.dp)); Ltr { T(label, 16.sp, weight = FontWeight.Medium) }
     }
 }
 
 @Composable
 fun LangToggle(ctl: Ctl) {
     val p = LocalPal.current; val ar = ctl.prefs.arabic
-    Row(Modifier.clip(RoundedCornerShape(99.dp)).background(p.card).border(1.dp, p.line, RoundedCornerShape(99.dp)).padding(3.dp)) {
+    Row(Modifier.clip(RoundedCornerShape(99.dp)).background(p.card2).padding(3.dp)) {
         listOf(true to "ع", false to "EN").forEach { (isAr, lab) ->
             val on = ar == isAr
             Box(Modifier.size(46.dp, 34.dp).clip(RoundedCornerShape(99.dp)).background(if (on) p.acc else Color.Transparent).tap { ctl.prefs.setArabicOn(isAr) },
@@ -189,7 +205,7 @@ fun BrightCard(ctl: Ctl, modifier: Modifier = Modifier) {
         Ltr {
             val colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = p.acc, inactiveTrackColor = p.line, activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent)
             Slider(value = ctl.level, onValueChange = { ctl.setManual(it) }, valueRange = 0.05f..1f, modifier = Modifier.fillMaxWidth().height(48.dp),
-                colors = colors, thumb = { Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White).border(3.dp, p.acc, CircleShape)) })
+                colors = colors, thumb = { Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White)) })
         }
     }
 }
@@ -204,21 +220,38 @@ private fun AutoChip(ctl: Ctl) {
 }
 
 // ---------------------------------------------------------------- dock
+class DockItem(val icon: String, val label: String, val a: Color, val b: Color, val long: (() -> Unit)? = null, val act: () -> Unit)
+
+/** The three apps in one floating capsule; [row] puts the label beside the icon when the dock is short. */
 @Composable
-fun Dock(ctl: Ctl, modifier: Modifier = Modifier, row: Boolean = false, r: Dp = 20.dp, iconColor: Color? = null, transparent: Boolean = false) {
+fun Dock(ctl: Ctl, modifier: Modifier = Modifier, row: Boolean = false) {
     val p = LocalPal.current; val t = LocalStr.current
     val items = listOf(
-        Triple(Ico.CARPLAY, t.carplay, ctl.openCarplay), Triple(Ico.APPS, t.apps) { ctl.sheet = Sheet.APPS }, Triple(Ico.SETTINGS, t.settings) { ctl.sheet = Sheet.SETTINGS },
+        DockItem(Ico.CARPLAY, t.carplay, Color(0xFF5BE17A), Color(0xFF1FA93C), { ctl.sheet = Sheet.PICK_CARPLAY }) { ctl.openCarplay() },
+        DockItem(Ico.APPS, t.apps, Color(0xFF8C93FF), Color(0xFF4A4FD0)) { ctl.sheet = Sheet.APPS },
+        DockItem(Ico.SETTINGS, t.settings, Color(0xFFA6ABB5), Color(0xFF636872)) { ctl.sheet = Sheet.SETTINGS },
     )
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        items.forEachIndexed { i, (ic, lab, act) ->
-            val long: (() -> Unit)? = if (i == 0) { { ctl.sheet = Sheet.PICK_CARPLAY } } else null
-            val m = Modifier.weight(1f).fillMaxHeight().let { if (transparent) it.clip(RoundedCornerShape(r)).border(1.dp, p.acc.copy(alpha = .4f), RoundedCornerShape(r)) else it.card(p, r) }.tap(long, act)
-            if (row) Row(m, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Icon(ic, iconColor ?: p.txt, 20.dp); Spacer(Modifier.width(8.dp)); T(lab, 14.sp, iconColor ?: p.txt)
-            } else Column(m, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Icon(ic, iconColor ?: p.txt, 26.dp); Spacer(Modifier.height(6.dp)); T(lab, 13.sp, iconColor ?: p.txt)
+    @Composable fun tile(x: DockItem, s: Dp) = Box(Modifier.size(s).clip(RoundedCornerShape(s * .27f)).background(Brush.verticalGradient(listOf(x.a, x.b))), contentAlignment = Alignment.Center) { Icon(x.icon, Color.White, s * .55f, stroke = 1.9f) }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Row(Modifier.fillMaxHeight().clip(RoundedCornerShape(32.dp)).background(if (p.light) Color.White.copy(alpha = .8f) else Color(0xFF1C1C1E).copy(alpha = .82f)).padding(horizontal = 22.dp), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            items.forEach { x ->
+                if (row) Row(Modifier.fillMaxHeight().tap(x.long, x.act).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) { tile(x, 46.dp); Spacer(Modifier.width(12.dp)); T(x.label, 16.sp, weight = FontWeight.Medium) }
+                else Column(Modifier.width(92.dp).fillMaxHeight().tap(x.long, x.act), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { tile(x, 56.dp); Spacer(Modifier.height(2.dp)); T(x.label, 13.sp, weight = FontWeight.Medium) }
             }
+        }
+    }
+}
+
+/** Radio tile: the station's logo and name; tap opens the radio, hold picks which app that is. */
+@Composable
+fun RadioTile(ctl: Ctl, modifier: Modifier) {
+    val p = LocalPal.current; val t = LocalStr.current; val r = ctl.nowPlaying.radio
+    BoxWithConstraints(modifier.tap({ ctl.system("radiopick") }) { ctl.system("radio") }) {
+        val art = (maxHeight - 32.dp).coerceIn(48.dp, 104.dp)
+        Row(Modifier.fillMaxSize().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(art).clip(RoundedCornerShape(art * .24f)).background(Brush.verticalGradient(listOf(Color(0xFFFF7A6B), Color(0xFFE8271C)))), contentAlignment = Alignment.Center) { if (r != null) StationLogo(r) else Icon(Ico.RADIO, Color.White, art * .56f, stroke = 1.6f) }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) { T(r?.let { it.station?.name(t.ar) ?: it.label } ?: t.radio, 20.sp, weight = FontWeight.Bold); T(if (r == null) t.tapToOpen else if (r.station != null) r.label else t.onAir, 15.sp, p.mut) }
         }
     }
 }
@@ -229,18 +262,38 @@ fun TripStats(v: View, big: Boolean = false, onReset: (() -> Unit)? = null) {
     val p = LocalPal.current; val t = LocalStr.current
     Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceEvenly) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            T(t.trip, 14.sp, p.mut); Spacer(Modifier.weight(1f))
+            T(t.trip, 20.sp, weight = FontWeight.Bold); Spacer(Modifier.weight(1f))
             if (onReset != null) T(t.reset, 13.sp, modifier = Modifier.clip(RoundedCornerShape(99.dp)).background(p.card2).tap(onClick = onReset).padding(horizontal = 14.dp, vertical = 6.dp))
         }
         listOf(listOf(t.distance to "${v.dist} ${t.km}", t.duration to v.dur), listOf(t.avg to "${v.avg} ${t.kmh}", t.top to "${v.vmax} ${t.kmh}")).forEach { row ->
             Row(Modifier.fillMaxWidth()) {
                 row.forEach { (lab, value) ->
-                    Column(Modifier.weight(1f)) { T(lab, 13.sp, p.mut); Ltr { T(value, if (big) 30.sp else 24.sp, weight = FontWeight.Bold) } }
+                    Column(Modifier.weight(1f)) {
+                        T(lab, 15.sp, p.mut)
+                        // the figure leads, its unit whispers
+                        Row(verticalAlignment = Alignment.Bottom) { Ltr { T(value.substringBefore(' '), if (big) 44.sp else 32.sp, font = Fonts.inter, weight = FontWeight.SemiBold) }; if (' ' in value) { Spacer(Modifier.width(8.dp)); T(value.substringAfter(' '), 17.sp, p.mut, modifier = Modifier.padding(bottom = if (big) 7.dp else 3.dp)) } }
+                    }
                 }
             }
         }
     }
 }
+
+// ---------------------------------------------------------------- radio station logo
+private val logos = HashMap<String, ImageBitmap?>()
+
+/** The station's logo filling its box; a coloured badge with the name's first letters when there is no picture. */
+@Composable
+fun StationLogo(r: com.carlauncher.core.Tuned, modifier: Modifier = Modifier) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current; val s = r.station
+    val img = remember(s?.id) { if (s == null) null else logos.getOrPut(s.id) { runCatching { ctx.assets.open("logos/${s.id}.png").use { android.graphics.BitmapFactory.decodeStream(it).asImageBitmap() } }.getOrNull() } }
+    if (img != null) Image(img, s?.en, modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop, filterQuality = FilterQuality.High)
+    else Box(modifier.fillMaxSize().background(LocalPal.current.acc), contentAlignment = Alignment.Center) { if (s == null) Icon(Ico.RADIO, LocalPal.current.onAcc, 28.dp) else T(s.name(LocalStr.current.ar).removePrefix("إذاعة ").take(6), 13.sp, LocalPal.current.onAcc, weight = FontWeight.Bold) }
+}
+
+/** What the music tile shows: the station when the radio is on, otherwise [other]. */
+@Composable
+fun MediaArt(ctl: Ctl, other: @Composable () -> Unit) { val r = ctl.nowPlaying.radio; if (r != null) StationLogo(r) else other() }
 
 // ---------------------------------------------------------------- small pieces
 @Composable
@@ -251,31 +304,51 @@ fun LimitSign(limit: Int, over: Boolean, size: Dp = 46.dp, num: FontFamily = Fon
     }
 }
 
+/** The floating capsule every live message uses: no frame, no stripes. It turns red as a whole when the driver has to act. */
+@Composable
+fun Island(alarm: Boolean, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) =
+    Row(modifier.height(80.dp).clip(CircleShape).background(Brush.verticalGradient(if (alarm) listOf(Color(0xFFFF4B3E), Color(0xFFC4190F)) else listOf(Color(0xFF2A2B2F), Color(0xFF151618)))).padding(start = 8.dp, end = 30.dp),
+        verticalAlignment = Alignment.CenterVertically, content = content)
+
+/** Limit sign inside a ring that empties as the distance runs out ([left] 1 → 0). */
+@Composable
+fun RingSign(limit: Int?, left: Float, alarm: Boolean) {
+    val f = androidx.compose.animation.core.animateFloatAsState(left.coerceIn(0f, 1f), androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing), label = "ring")
+    Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+        Ltr { Canvas(Modifier.fillMaxSize()) {
+            val w = size.width * .07f; val o = Offset(w / 2, w / 2); val sz = androidx.compose.ui.geometry.Size(size.width - w, size.height - w)
+            drawArc(Color.White.copy(alpha = .16f), 0f, 360f, false, o, sz, style = Stroke(w)); drawArc(if (alarm) Color.White else Color(0xFFFFD60A), -90f, 360f * f.value, false, o, sz, style = Stroke(w, cap = StrokeCap.Round))
+        } }
+        if (limit != null) LimitSign(limit, false, 49.dp, Fonts.inter)
+        else Box(Modifier.size(49.dp).clip(CircleShape).background(Color(0xFFFFD60A)), contentAlignment = Alignment.Center) { Icon(Ico.BUMP, Color(0xFF111111), 30.dp, stroke = 2f) }
+    }
+}
+
+/** A big number with its unit, as in "158 m". */
+@Composable
+fun Big(value: String, unit: String, color: Color = Color.White) = Row(verticalAlignment = Alignment.Bottom) {
+    Ltr { T(value, 36.sp, color, Fonts.inter, FontWeight.SemiBold, lh = 38.sp) }; if (unit.isNotEmpty()) { Spacer(Modifier.width(6.dp)); T(unit, 17.sp, color.copy(alpha = .75f), weight = FontWeight.Medium, modifier = Modifier.padding(bottom = 2.dp)) }
+}
+
 @Composable
 fun CameraBanner(v: View, modifier: Modifier = Modifier) {
     val cam = v.s.camera ?: return
-    val t = LocalStr.current
-    val lim = cam.limit ?: v.limit
-    val fast = v.s.speed > lim + 0.5f
-    Box(modifier.widthIn(min = 400.dp).width(IntrinsicSize.Max).clip(RoundedCornerShape(20.dp)).background(Color(0xFF15171B)).border(2.dp, Color(0xFFF5C542), RoundedCornerShape(20.dp))) {
-        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            LimitSign(lim, fast, 56.dp)
-            Spacer(Modifier.width(12.dp))
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFF5C542)), contentAlignment = Alignment.Center) { Icon(Ico.CAMERA, Color(0xFF111111), 26.dp, stroke = 2f) }
-            Spacer(Modifier.width(12.dp))
-            Column {
-                T("${if (cam.average) t.avgCam else t.saher} · ${cam.meters} ${t.m}", 17.sp, Color(0xFFF4F5F7), weight = FontWeight.Bold)
-                if (fast) T(t.slowDown, 14.sp, Color(0xFFFF6B6F), weight = FontWeight.Bold) else T(t.roadDb, 12.sp, Color(0xFF9AA1AC))
-            }
+    val t = LocalStr.current; val lim = cam.limit ?: v.limit
+    val fast = v.s.speed > lim + (if (cam.bump) 5f else 0.5f); val span = if (cam.bump) 250f else 900f
+    Island(fast, modifier) {
+        RingSign(if (cam.bump) null else lim, cam.meters / span, fast)
+        Spacer(Modifier.width(18.dp))
+        Column(Modifier.widthIn(min = 128.dp)) {
+            T(if (fast) t.slowDown else if (cam.bump) t.bump else t.saher, 15.sp, if (fast) Color.White else Color(0xFFB4B7BD), weight = if (fast) FontWeight.Bold else FontWeight.Medium, lh = 20.sp)
+            Big("${cam.meters}", t.m)
         }
-        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(((900 - cam.meters) / 900f).coerceIn(0f, 1f)).height(3.dp).background(Color(0xFFF5C542)))
     }
 }
 
 /** Altitude sparkline. */
 fun DrawScope.spark(h: List<Float>, color: Color, fillAlpha: Float = 0.15f) {
-    if (h.size < 2) return
-    val lo = h.min(); val hi = h.max(); val rg = maxOf(8f, hi - lo)
+    if (h.size < 2) { drawLine(color.copy(alpha = .22f), Offset(0f, size.height * .6f), Offset(size.width, size.height * .6f), 3f, StrokeCap.Round); return }
+    val span = h.max() - h.min(); val rg = maxOf(12f, span) * 1.25f; val lo = h.min() - (rg - span) / 2
     val path = Path()
     h.forEachIndexed { i, a ->
         val x = i / (h.size - 1f) * size.width; val y = size.height - 4 - (a - lo) / rg * (size.height - 8)
@@ -283,7 +356,8 @@ fun DrawScope.spark(h: List<Float>, color: Color, fillAlpha: Float = 0.15f) {
     }
     val fill = Path().apply { addPath(path); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
     drawPath(fill, Brush.verticalGradient(listOf(color.copy(alpha = fillAlpha), Color.Transparent)))
-    drawPath(path, color, style = Stroke(2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(path, Brush.horizontalGradient(listOf(color.copy(alpha = .15f), color)), style = Stroke(3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    val end = Offset(size.width - 5, size.height - 4 - (h.last() - lo) / rg * (size.height - 8)); drawCircle(color.copy(alpha = .3f), 11f, end); drawCircle(Color.White, 5f, end)
 }
 
 /** Recent GPS track ("trip path"), heading-up, current position fixed near the bottom. */

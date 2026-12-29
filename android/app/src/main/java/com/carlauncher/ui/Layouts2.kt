@@ -12,6 +12,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -27,9 +30,9 @@ import androidx.compose.ui.unit.sp
 /** Horizontal speed bar 0–240 with the limit marker. */
 private fun DrawScope.speedBar(v: View, p: Pal, h: Float = size.height) {
     val r = CornerRadius(h / 2, h / 2)
-    drawRoundRect(p.card2, size = Size(size.width, h), cornerRadius = r)
+    drawRoundRect((if (v.over) RED else p.acc).copy(alpha = .18f), size = Size(size.width, h), cornerRadius = r)
     val f = (Live.speed / 240f).coerceIn(0f, 1f)
-    if (f > 0.004f) drawRoundRect(if (v.over) RED else p.acc, size = Size(size.width * f, h), cornerRadius = r)
+    if (f > 0.004f) drawRoundRect(if (v.over) SolidColor(RED) else Brush.horizontalGradient(listOf(p.acc, lerp(p.acc, Color.White, if (p.light) 0f else .6f)), 0f, size.width * f), size = Size(size.width * f, h), cornerRadius = r)
     val lx = size.width * (v.limit / 240f).coerceIn(0f, 1f)
     drawLine(RED, Offset(lx, -6f), Offset(lx, h + 6f), 5f, StrokeCap.Round)
 }
@@ -91,9 +94,9 @@ internal fun MinimalL(v: View, ctl: Ctl) {
 @Composable
 internal fun NeonL(v: View, ctl: Ctl) {
     val p = LocalPal.current; val t = LocalStr.current; val n = Fonts.tech
-    val glow = Modifier.clip(RoundedCornerShape(20.dp)).border(1.5.dp, p.acc.copy(alpha = .55f), RoundedCornerShape(20.dp)).background(p.acc.copy(alpha = .05f))
+    val glow = Modifier.clip(RoundedCornerShape(28.dp)).background(if (p.light) Color.White.copy(alpha = .8f) else Color(0xFF08070F).copy(alpha = .86f)).background(Brush.horizontalGradient(listOf(p.acc.copy(alpha = .22f), p.acc.copy(alpha = .05f))))
     @Composable fun chip(l: String, value: String, mod: Modifier, c: Color = p.txt) =
-        Column(mod.then(glow).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.Center) { T(l, 13.sp, p.acc); Ltr { T(value, 28.sp, c, n) } }
+        Column(mod.then(glow).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.Center) { T(l, 13.sp, p.acc); Ltr { T(value, 34.sp, c, n, FontWeight.SemiBold) } }
     Frame(v, ctl, n) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -104,11 +107,11 @@ internal fun NeonL(v: View, ctl: Ctl) {
             }
             Box(Modifier.width(460.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
                 Ltr { Canvas(Modifier.size(440.dp)) {
-                    drawCircle(p.acc.copy(alpha = .08f), size.minDimension / 2)
+                    drawCircle(Brush.radialGradient(listOf(p.acc.copy(alpha = .30f), Color.Transparent), center, size.minDimension / 2), size.minDimension / 2)
                     segRing(Live.speed / 240f, p, if (v.over) RED else p.acc, segs = 60)
                 } }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    T("${v.speed}", 130.sp, if (v.over) RED else p.acc, n, lh = 130.sp); T(t.kmh, 16.sp, p.mut)
+                    T("${v.speed}", 130.sp, if (v.over) RED else p.txt, n, FontWeight.SemiBold, lh = 130.sp); T(t.kmh, 16.sp, p.mut)
                     Spacer(Modifier.height(10.dp)); LimitSign(v.limit, v.over, 44.dp, n)
                 }
             }
@@ -132,30 +135,28 @@ internal fun GridL(v: View, ctl: Ctl) {
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(tile.weight(1f), contentAlignment = Alignment.Center) {
                     Ltr { Canvas(Modifier.size(210.dp)) { speedArc(tm, v, p, n, 16f, labels = false) } }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) { T("${v.speed}", 64.sp, if (v.over) RED else p.txt, n, lh = 64.sp); T(t.kmh, 13.sp, p.mut) }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) { T("${v.speed}", 76.sp, if (v.over) RED else p.txt, n, FontWeight.SemiBold, lh = 76.sp); T(t.kmh, 13.sp, p.mut) }
                 }
-                Column(tile.weight(1f).padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                    Label(t.limit)
-                    Row(verticalAlignment = Alignment.CenterVertically) { LimitSign(v.limit, v.over, 70.dp, n); Spacer(Modifier.width(14.dp)); T("+${v.p.margin}", 22.sp, p.mut, n) }
+                Column(tile.weight(1f).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
+                    LimitSign(v.limit, v.over, 128.dp, n)
                     val cam = v.s.camera
-                    T(if (cam != null) "${if (cam.average) t.avgCam else t.saher} · ${cam.meters} ${t.m}" else if (v.limitFromMap) t.roadDb else "", 15.sp, if (cam != null) Color(0xFFFFC400) else p.mut, weight = FontWeight.Bold)
+                    T(if (cam != null) "${if (cam.bump) t.bump else t.saher} · ${cam.meters} ${t.m}" else if (v.limitFromMap) t.roadDb else t.limit, 15.sp, if (cam != null) Color(0xFFFFC400) else p.mut, weight = FontWeight.Bold)
                 }
                 Row(tile.weight(1f).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Label(t.heading); Ltr { T("${v.hdg}°", 44.sp, font = n) }; T(v.hdgName, 13.sp, p.mut); T("${t.qibla} ${v.qRel}", 13.sp, GOLD) }
+                    Column(Modifier.weight(1f)) { Label(t.heading); Ltr { T("${v.hdg}°", 50.sp, font = n, weight = FontWeight.SemiBold) }; T(v.hdgName, 13.sp, p.mut); T("${t.qibla} ${v.qRel}", 13.sp, GOLD) }
                     Canvas(Modifier.size(96.dp)) { miniCompass(v, p.line, p.acc, p.txt) }
                 }
             }
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(tile.weight(1f).padding(18.dp)) {
                     Row { Label(t.altitude); Spacer(Modifier.weight(1f)); T(v.gradeTxt, 14.sp, if (v.grade >= 0) Color(0xFF2FD9A0) else Color(0xFFFF8A3D)) }
-                    Ltr { T("${v.alt} ${t.m}", 40.sp, font = n) }
+                    Ltr { T("${v.alt} ${t.m}", 46.sp, font = n, weight = FontWeight.SemiBold) }
                     Canvas(Modifier.fillMaxWidth().weight(1f)) { spark(v.s.altHist, p.acc) }
                 }
                 Box(tile.weight(1f)) { TripStats(v) }
-                Column(tile.weight(1f).padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                    Label(t.prayersT)
-                    T(v.prName, 30.sp, p.acc, weight = FontWeight.Bold)
-                    Ltr { T(v.prTime, 40.sp, font = n) }
+                Column(tile.weight(1f).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    T(v.prName, 26.sp, p.acc, weight = FontWeight.Bold)
+                    Ltr { T(v.prTime, 66.sp, font = n, weight = FontWeight.SemiBold, lh = 74.sp) }
                     T("${t.inW} ${v.prIn}", 14.sp, p.mut)
                 }
             }
@@ -168,9 +169,9 @@ private fun DrawScope.halfArc(tm: TextMeasurer, v: View, p: Pal) {
     val w = 30f; val r = minOf(size.width / 2, size.height) - w - 30f
     val c = Offset(size.width / 2, size.height - 6f)
     val tl = Offset(c.x - r, c.y - r); val sz = Size(2 * r, 2 * r)
-    drawArc(p.card2, 180f, 180f, false, tl, sz, style = Stroke(w, cap = StrokeCap.Butt))
+    drawArc(p.acc.copy(alpha = .16f), 180f, 180f, false, tl, sz, style = Stroke(w, cap = StrokeCap.Butt))
     val f = (Live.speed / 240f).coerceIn(0f, 1f)
-    if (f > 0.002f) drawArc(if (v.over) RED else p.acc, 180f, 180f * f, false, tl, sz, style = Stroke(w, cap = StrokeCap.Butt))
+    if (f > 0.002f) drawArc(sweep(p, v.over, r, tinted = true, cy = c.y), 180f, 180f * f, false, tl, sz, style = Stroke(w, cap = StrokeCap.Butt))
     for (k in 0..240 step 20) {
         val a = 180f + k / 240f * 180f; val big = k % 40 == 0
         drawLine(if (big) p.txt else p.mut, polar(c, r - w / 2 - (if (big) 20 else 10), a), polar(c, r - w / 2 - 4, a), if (big) 3f else 1.5f)
@@ -187,10 +188,8 @@ internal fun AeroL(v: View, ctl: Ctl) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             Ltr { Canvas(Modifier.fillMaxSize()) { halfArc(tm, v, p) } }
             Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    LimitSign(v.limit, v.over, 50.dp, n); Spacer(Modifier.width(20.dp))
-                    Ltr { T("${v.speed}", 120.sp, if (v.over) RED else p.txt, n, lh = 120.sp) }
-                }
+                LimitSign(v.limit, v.over, 64.dp, n); Spacer(Modifier.height(4.dp))
+                Ltr { T("${v.speed}", 176.sp, if (v.over) RED else p.txt, n, FontWeight.SemiBold, lh = 176.sp) }
                 T(t.kmh, 15.sp, p.mut)
             }
         }
@@ -198,7 +197,7 @@ internal fun AeroL(v: View, ctl: Ctl) {
         Row(Modifier.height(96.dp).fillMaxWidth().card(p).padding(horizontal = 22.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             listOf(t.heading to "${v.hdg}° ${v.hdgName}", t.qibla to v.qRel, t.altitude to "${v.alt} ${t.m}", t.distance to "${v.dist} ${t.km}",
                 t.duration to v.dur, t.avg to v.avg, t.top to v.vmax).forEach { (l, value) ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally) { T(l, 12.sp, p.mut); Ltr { T(value, 22.sp, if (l == t.qibla) GOLD else p.txt, n) } }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) { T(l, 12.sp, p.mut); Ltr { T(value, 26.sp, if (l == t.qibla) GOLD else p.txt, n, FontWeight.SemiBold) } }
             }
         }
     }
@@ -213,9 +212,9 @@ internal fun DataL(v: View, ctl: Ctl) {
             Box(Modifier.weight(1f).fillMaxHeight().card(p, 26.dp), contentAlignment = Alignment.Center) {
                 Ltr { Canvas(Modifier.size(400.dp)) { speedArc(tm, v, p, n, 22f) } }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    T("${v.speed}", 110.sp, if (v.over) RED else p.txt, n, FontWeight.SemiBold, lh = 110.sp); T(t.kmh, 15.sp, p.mut)
-                    Spacer(Modifier.height(8.dp)); LimitSign(v.limit, v.over, 44.dp, n)
+                    T("${v.speed}", 94.sp, if (v.over) RED else p.txt, n, FontWeight.SemiBold, lh = 96.sp); T(t.kmh, 16.sp, p.mut)
                 }
+                Box(Modifier.padding(top = 296.dp)) { LimitSign(v.limit, v.over, 62.dp, n) }
             }
             val rows = listOf(
                 t.distance to "${v.dist} ${t.km}", t.duration to v.dur, t.avg to "${v.avg} ${t.kmh}", t.top to "${v.vmax} ${t.kmh}",

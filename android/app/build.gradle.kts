@@ -12,8 +12,8 @@ android {
         applicationId = "com.carlauncher"
         minSdk = 21          // head units are often old Android
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.11"
+        versionCode = 13
+        versionName = "0.12"
         // -PnoHome builds a test copy (com.carlauncher.test) that is NOT a home app, to check whether a head unit blocks launchers
         val noHome = project.hasProperty("noHome")
         manifestPlaceholders["homeCategory"] = if (noHome) "android.intent.category.DEFAULT" else "android.intent.category.HOME"
@@ -45,5 +45,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("com.google.zxing:core:3.5.3")   // QR codes (encoder only; R8 drops the rest)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }

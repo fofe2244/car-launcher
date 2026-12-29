@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,7 +44,7 @@ private fun Field(initial: String, width: Dp, number: Boolean, decimal: Boolean 
         text = clean; onValue(clean)
     }, singleLine = true, textStyle = TextStyle(color = p.txt, fontSize = 20.sp, fontWeight = FontWeight.Bold), cursorBrush = SolidColor(p.acc),
         keyboardOptions = KeyboardOptions(keyboardType = if (!number) KeyboardType.Text else if (decimal) KeyboardType.Decimal else KeyboardType.Number),
-        modifier = Modifier.width(width).clip(RoundedCornerShape(12.dp)).background(p.card).border(1.5.dp, p.acc.copy(alpha = .7f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp))
+        modifier = Modifier.width(width).clip(RoundedCornerShape(12.dp)).background(p.line).padding(horizontal = 12.dp, vertical = 9.dp))
 }
 
 @Composable
@@ -55,11 +56,11 @@ internal fun OilBody(ctl: Ctl, v: View) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Row2(t.maintAlerts) {
-                Switch(pr.maintAlerts, { pr.setMaintAlertsV(it) }, colors = SwitchDefaults.colors(checkedTrackColor = p.acc, checkedThumbColor = Color.White))
+                Sw(pr.maintAlerts) { pr.setMaintAlertsV(it) }
             }
         }
         // ------------------------------------------------ oil
-        item { T("🛢  ${t.oil}", 20.sp, p.acc, weight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp)) }
+        item { T("${t.oil}", 22.sp, weight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp).padding(top = 6.dp)) }
         item {
             val st = Maint.oilStatus(pr, odo)
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.card2).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -83,7 +84,7 @@ internal fun OilBody(ctl: Ctl, v: View) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     listOf(5000, 7500, 10000).forEach { k ->
                         val on = pr.oilInterval == k
-                        Box(Modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).background(if (on) p.acc else p.line).tap { pr.setOilIntervalV(k) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.height(48.dp).clip(CircleShape).background(if (on) p.acc else p.line).tap { pr.setOilIntervalV(k) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                             Ltr { T(String.format(Locale.US, "%,d", k), 15.sp, if (on) p.onAcc else p.txt, weight = FontWeight.Bold) }
                         }
                     }
@@ -104,7 +105,7 @@ internal fun OilBody(ctl: Ctl, v: View) {
         }
         item {
             val oilCost = pr.oilQty * pr.oilPrice; val total = oilCost + pr.oilFilter
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.acc.copy(alpha = .14f)).border(1.5.dp, p.acc, RoundedCornerShape(18.dp)).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.acc.copy(alpha = .14f)).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     T(t.total, 15.sp, p.mut)
                     Ltr { T("${fmt(pr.oilQty)} × ${fmt(pr.oilPrice)} = ${fmt(oilCost)}  +  ${t.filter} ${fmt(pr.oilFilter)}", 15.sp, p.mut) }
@@ -113,7 +114,7 @@ internal fun OilBody(ctl: Ctl, v: View) {
             }
         }
         // ------------------------------------------------ checklist
-        item { T("✅  ${t.checklist}", 20.sp, p.acc, weight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp)) }
+        item { T("${t.checklist}", 22.sp, weight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp).padding(top = 10.dp)) }
         Maint.items.forEach { it ->
             item(it.id) {
                 val st = Maint.itemStatus(pr, it, odo)

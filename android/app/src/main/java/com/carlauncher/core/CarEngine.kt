@@ -36,6 +36,7 @@ data class CarState(
     val track: List<DoubleArray> = emptyList(),   // [lat, lon]
     val roadLimit: Int? = null,
     val camera: CameraAlert? = null,
+    val avgZone: AvgState? = null,    // inside a Saher average-speed section
     val run0100: Float? = null,
     val last0100: Float? = null,
     val best0100: Float? = null,
@@ -52,7 +53,15 @@ data class CarState(
 class CarEngine(private val ctx: Context, private val prefs: Prefs) {
     private val _state = MutableStateFlow(CarState())
     val state: StateFlow<CarState> = _state
-    private val roads = RoadDb(ctx)
+    val roads = RoadDb(ctx)
+    private val userDb = UserDb(ctx)
+    val trips = TripLog(userDb)
+    val marks = RoadMarks(userDb)
+    /** Last real fix as (lat, lon), or null before the first one since start. */
+    val here: Pair<Double, Double>? get() = if (realFix) lat to lon else null
+    val headingNow: Float? get() = gpsBearing
+    val limitNow: Int? get() = roadLimit
+    @Volatile var movedAt = 0L; private set      // steady time of the last real movement
     private val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private var scope: CoroutineScope? = null
     private val main = Handler(Looper.getMainLooper())
@@ -92,7 +101,7 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
         odo = prefs.loadOdo(); loadAccRange()
         prefs.lastPos()?.let { lat = it.first; lon = it.second; Clock.fixZone(lat, lon) }
         Clock.lastGood = prefs.lastGoodTime
-        meter.setReference(prefs.odoPos())
+        meter.setReference(prefs.odoPos()); shownHeading = prefs.heading; _state.value = _state.value.copy(heading = shownHeading)
     }
 
     /** New 0–100 run: cancels any run in progress; timing starts when the car pulls away from a stop. */
@@ -129,13 +138,14 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
             }
         }
         s.launch(Dispatchers.IO) {
+            marks.load()
             var seen = 0L
             while (isActive) {
                 if (!prefs.simulate && lastFixAt != seen && android.os.SystemClock.elapsedRealtime() - lastFixAt < 5000) {
                     seen = lastFixAt   // one lookup per new position
                     val h = if (shownSpeed > 8) shownHeading.toDouble() else null
                     roadLimit = runCatching { roads.limitAt(lat, lon, h) }.getOrNull()
-                    camera = if (prefs.cameraAlerts && h != null) runCatching { roads.cameraAhead(lat, lon, h) }.getOrNull() else null
+                    camera = if (prefs.cameraAlerts && h != null) runCatching { listOfNotNull(roads.cameraAhead(lat, lon, h), marks.ahead(lat, lon, h)).minByOrNull { it.meters } }.getOrNull() else null
                 }
                 // Fixes stopped although we had some (a system clock jump can make Android stop delivering them): ask again.
                 val el = android.os.SystemClock.elapsedRealtime()
@@ -147,10 +157,18 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
 
     fun stop() {
         scope?.cancel(); scope = null
-        stopGps(); save()
+        stopGps(); save(); trips.save()
     }
 
     // ---------------------------------------------------------------- GPS
+    private var prevBrg: Float? = null; private var anchor: Location? = null; private var moved: Float? = null
+    /** The receiver's own bearing. Some receivers send none (or a constant 0): then the direction between positions ≥ 10 m apart. */
+    private fun course(l: Location): Float? {
+        val a = anchor
+        if (a == null) anchor = l
+        else { val d = Astro.distanceM(a.latitude, a.longitude, l.latitude, l.longitude); if (d >= 10) { moved = if (d < 300) Astro.bearing(a.latitude, a.longitude, l.latitude, l.longitude).toFloat() else null; anchor = l } }
+        return if (l.hasBearing() && l.bearing != 0f) l.bearing else moved ?: if (l.hasBearing()) l.bearing else null
+    }
     private val locListener = object : LocationListener {
         override fun onLocationChanged(l: Location) {
             val now = android.os.SystemClock.elapsedRealtime()
@@ -158,6 +176,7 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
             Clock.onFix(l.time, at); Clock.fixZone(l.latitude, l.longitude)
             val p = prevFix
             val v = if (l.hasSpeed()) l.speed * 3.6f else 0f
+            val brg = course(l); val pb = prevBrg; prevBrg = brg
             if (p != null) {
                 // time between the measurements themselves (GPS time); arrival times jitter and would distort G
                 val dt = (l.time - p.time).let { if (it in 50..3000) it else at - prevAt } / 1000f
@@ -166,9 +185,8 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
                     val k = (dt / 0.3f).coerceIn(0.2f, 1f)
                     val dv = (v - gpsSpeed) / 3.6f / dt
                     gLong += (dv / 9.81f - gLong) * k
-                    val pb = p.bearing; val nb = l.bearing
-                    if (l.hasBearing() && p.hasBearing() && v > 8) {
-                        var dTh = nb - pb; if (dTh > 180) dTh -= 360; if (dTh < -180) dTh += 360
+                    if (brg != null && pb != null && v > 8) {
+                        var dTh = brg - pb; if (dTh > 180) dTh -= 360; if (dTh < -180) dTh += 360
                         val lat = (v / 3.6f) * (dTh * PI.toFloat() / 180f) / dt / 9.81f
                         gLat += (lat - gLat) * k
                     } else gLat *= 1 - k
@@ -177,8 +195,14 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
             gpsSpeed = if (v < 2f) 0f else v
             val steps = meter.onFix(at, l.latitude, l.longitude, gpsSpeed, if (l.hasAccuracy()) l.accuracy else 20f)
             synchronized(lock) { for (st in steps) { pendOdoKm += st.km; if (st.trip) { pendTripKm += st.km; pendSec += st.sec } } }
-            if (l.hasBearing() && v > 5) gpsBearing = l.bearing
+            if (brg != null && v > 5) { gpsBearing = brg; prefs.heading = brg }
             if (l.hasAltitude()) ellAlt = l.altitude.toFloat()
+            if (!prefs.simulate) {
+                val km = steps.sumOf { if (it.trip) it.km else 0.0 }; val hd = gpsBearing ?: 0f
+                if (gpsSpeed >= 5f) movedAt = now
+                marks.onFix(at, l.latitude, l.longitude, gpsSpeed, hd, km)
+                if (prefs.tripLog && !Clock.wrong) trips.onFix(at, Clock.now(), l.latitude, l.longitude, gpsSpeed, hd, gLong, gLat, km, steps.sumOf { if (it.trip) it.sec else 0.0 }, roadLimit, prefs.margin)
+            }
             lat = l.latitude; lon = l.longitude; lastFixAt = now; prevFix = l; prevAt = at; realFix = true
             fixSignal.trySend(Unit)
         }
@@ -315,6 +339,7 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
         }
         // The unit loses power with the ignition, without warning: save on every stop, every 100 m, and once a minute.
         val moving = v > 2
+        if (wasMoving && !moving && !simOn && realFix && !Clock.wrong) prefs.savePark(lat, lon, now)
         if ((wasMoving && !moving) || abs(odo - savedOdo) >= 0.1 || ticks % 600 == 0L) save()
         wasMoving = moving
 
@@ -333,7 +358,7 @@ class CarEngine(private val ctx: Context, private val prefs: Prefs) {
             tripKm = tripKm, tripSec = tripSec.toLong(), tripMax = tripMax, odoKm = odo + simOdo,
             altHist = if (ticks % 50 == 0L || _state.value.altHist.isEmpty()) altHist.toList() else _state.value.altHist,
             track = if (ticks % 10 == 0L || _state.value.track.isEmpty()) track.toList() else _state.value.track,
-            roadLimit = roadLimit, camera = camera, run0100 = run, last0100 = last0100, best0100 = best0100, armed0100 = armed,
+            roadLimit = roadLimit, camera = camera, avgZone = if (simOn) null else marks.avg, run0100 = run, last0100 = last0100, best0100 = best0100, armed0100 = armed,
             day = day, now = now - now % 60_000, simulated = simOn,   // minute resolution is enough for the clock
         )
     }
@@ -373,6 +398,6 @@ class Simulator {
 
     fun camera(): CameraAlert? {
         val m = ((1.6 - dist % 1.6) * 1000).roundToInt()
-        return if (m < 700) CameraAlert(m, limit, false) else null
+        return if (m < 700) CameraAlert(m, limit) else null
     }
 }

@@ -12,7 +12,9 @@ import androidx.compose.runtime.setValue
 class Prefs(ctx: Context) {
     private val sp: SharedPreferences = ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE)
 
-    var layout by mutableIntStateOf(sp.getInt("layout", 0)); private set
+    // v0.12 introduced the Glass theme as the default: existing installs switch to it once, and can switch back.
+    init { if (!sp.contains("glass")) sp.edit().putBoolean("glass", true).putInt("layout", 14).putInt("accent", -1).putInt("bg", -1).apply() }
+    var layout by mutableIntStateOf(sp.getInt("layout", 14)); private set
     var accent by mutableIntStateOf(sp.getInt("accent", -1)); private set      // -1 = the layout's own default
     var background by mutableIntStateOf(sp.getInt("bg", -1)); private set
     var arabic by mutableStateOf(sp.getBoolean("ar", true)); private set
@@ -55,6 +57,23 @@ class Prefs(ctx: Context) {
     var lastMaintNotify: Long
         get() = sp.getLong("maintNotified", 0L)
         set(v) { sp.edit().putLong("maintNotified", v).apply() }
+    // Automatic trip log + prayer reminder while driving (minutes before the adhan).
+    /** The moving 3D road behind the Ultra dials. */
+    var liveRoad by mutableStateOf(sp.getBoolean("liveRoad", true)); private set
+    fun setLiveRoadOn(v: Boolean) { liveRoad = v; sp.edit().putBoolean("liveRoad", v).apply() }
+    var tripLog by mutableStateOf(sp.getBoolean("tripLog", true)); private set
+    var prayerAlert by mutableStateOf(sp.getBoolean("prayerAlert", true)); private set
+    var prayerBefore by mutableIntStateOf(sp.getInt("prayerBefore", 15)); private set
+    fun setTripLogOn(v: Boolean) { tripLog = v; sp.edit().putBoolean("tripLog", v).apply() }
+    fun setPrayerAlertOn(v: Boolean) { prayerAlert = v; sp.edit().putBoolean("prayerAlert", v).apply() }
+    fun setPrayerBeforeMin(v: Int) { prayerBefore = v; sp.edit().putInt("prayerBefore", v).apply() }
+    /** Which prayer alerts were already given, so a restart does not repeat them. */
+    var prayerDone: String
+        get() = sp.getString("prayerDone", "")!!
+        set(v) { sp.edit().putString("prayerDone", v).apply() }
+    // Where the car last stopped.
+    var park by mutableStateOf(if (sp.contains("parkT")) Triple(Double.fromBits(sp.getLong("parkLa", 0)), Double.fromBits(sp.getLong("parkLo", 0)), sp.getLong("parkT", 0)) else null); private set
+    fun savePark(la: Double, lo: Double, t: Long) { park = Triple(la, lo, t); sp.edit().putLong("parkLa", la.toBits()).putLong("parkLo", lo.toBits()).putLong("parkT", t).apply() }
     var autoTheme by mutableStateOf(sp.getBoolean("autoTheme", false)); private set
     var fontScale by mutableFloatStateOf(sp.getFloat("font", 1f)); private set
     var manualBright by mutableFloatStateOf(sp.getFloat("manualB", 0.7f)); private set
@@ -77,6 +96,10 @@ class Prefs(ctx: Context) {
     fun setFontScaleV(v: Float) { fontScale = v.coerceIn(0.9f, 1.4f); sp.edit().putFloat("font", fontScale).apply() }
     fun setManualBrightness(v: Float) { manualBright = v; sp.edit().putFloat("manualB", v).apply() }
     fun setCarplayPackage(v: String?) { carplayPkg = v; sp.edit().putString("carplay", v).apply() }
+    /** The radio screen to open (package/activity). */
+    var radioCmp: String?
+        get() = sp.getString("radio", null)
+        set(v) { sp.edit().putString("radio", v).apply() }
     fun setMapsPackage(v: String?) { mapsPkg = v; sp.edit().putString("maps", v).apply() }
 
     // Trip + odometer survive restarts.
@@ -100,8 +123,10 @@ class Prefs(ctx: Context) {
     var bgAsked: Boolean
         get() = sp.getBoolean("bgAsked", false)
         set(v) { sp.edit().putBoolean("bgAsked", v).apply() }
+    /** Direction the car was parked in, so the road and compass start right. */
+    @Volatile var heading = sp.getFloat("hdg", 0f)
     fun saveTrip(km: Double, sec: Long, max: Float, odo: Double, pos: Pair<Double, Double>?, goodTime: Long) {
-        val e = sp.edit().putLong("odoD", odo.toBits())
+        val e = sp.edit().putLong("odoD", odo.toBits()).putFloat("hdg", heading)
         pos?.let { (la, lo) -> e.putFloat("odoLat", la.toFloat()).putFloat("odoLon", lo.toFloat()).putFloat("lat", la.toFloat()).putFloat("lon", lo.toFloat()) }
         if (goodTime > 0) e.putLong("goodTime", goodTime)
         e.putFloat("tripKm", km.toFloat()).putLong("tripSec", sec).putFloat("tripMax", max).putFloat("odo", odo.toFloat()).apply()

@@ -20,3 +20,5 @@ CLAUDE.md
 design/launcher-v*/
 design/mockups-v2/
 __pycache__/
+# Station logos belong to the stations: kept out of the public repo (the app falls back to a name badge)
+android/app/src/main/assets/logos/
